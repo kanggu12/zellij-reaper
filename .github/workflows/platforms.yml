@@ -53,8 +53,10 @@ jobs:
           mkdir -p "$RUNNER_TEMP/zellij"
           curl -fsSL -o "$RUNNER_TEMP/zellij/$ASSET" "https://github.com/zellij-org/zellij/releases/download/v0.45.1/$ASSET"
           cd "$RUNNER_TEMP/zellij"
+          # The Windows runners' Git Bash has no unzip any more; PowerShell's
+          # Expand-Archive comes with every Windows runner.
           case "$ASSET" in
-            *.zip) unzip -q "$ASSET" ;;
+            *.zip) pwsh -NoProfile -NonInteractive -Command "Expand-Archive -LiteralPath '$ASSET' -DestinationPath ." ;;
             *) tar -xzf "$ASSET" ;;
           esac
           echo "$RUNNER_TEMP/zellij" >> "$GITHUB_PATH"
