@@ -6,6 +6,10 @@ that only fixes raises the patch number. Each release's section here is its rele
 
 ## [Unreleased]
 
+## [0.17.2] - 2026-12-22
+
+A session whose coding agent has quit is no longer kept for good: it waits like any other.
+
 ### Fixed
 
 - A session where a coding agent had quit was kept for good as `protected command running (claude)`. zellij saves in
@@ -842,7 +846,8 @@ These were wrong in the shell version:
 - `recover --aggressive` stopped the servers of renamed sessions as if they were orphans.
 - A pass that found no sessions was logged as `zellij list-sessions failed`.
 
-[Unreleased]: https://github.com/kanggu12/zellij-reaper/compare/v0.17.1...HEAD
+[Unreleased]: https://github.com/kanggu12/zellij-reaper/compare/v0.17.2...HEAD
+[0.17.2]: https://github.com/kanggu12/zellij-reaper/releases/tag/v0.17.2
 [0.17.1]: https://github.com/kanggu12/zellij-reaper/releases/tag/v0.17.1
 [0.17.0]: https://github.com/kanggu12/zellij-reaper/releases/tag/v0.17.0
 [0.16.1]: https://github.com/kanggu12/zellij-reaper/releases/tag/v0.16.1
