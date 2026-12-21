@@ -331,8 +331,9 @@ There are three ways to protect a session:
 - **A name pattern** in the settings: `protect = "^(keep-|work-)"`.
 - **One session at a time:** `zellij-reaper protect NAME`, or `p` in the dashboard. `protect` with no name lists them;
   `unprotect NAME` removes one. A session renamed from the dashboard keeps its place on the list.
-- **A running program:** while a program from `protect_commands` runs anywhere in a running session, or its layout
-  starts one, the session is kept, even when the pane running it looks idle.
+- **A running program:** while a program from `protect_commands` runs anywhere in a running session, or waits to run
+  in a command pane (before its first run, or again after it ended), the session is kept, even when the pane running
+  it looks idle. Once it quits and its shell is the only pane left, the session waits like any other.
 
 The first two also stop renaming. A session kept only for a running program can still be renamed if nobody chose its
 name; with `auto_rename_attached = false`, only while no client is attached.

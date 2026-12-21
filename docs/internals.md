@@ -68,7 +68,7 @@ process, so a prompt hook can run it every time.
 | busy | a pane process that is not a shell at its prompt, or a shell with a child | [below](#busy-panes) |
 | last use | the newest read or write time of the panes' terminals | [below](#last-use) |
 | attached | the socket table, then `zellij action list-clients` | [below](#attached-clients) |
-| protected program | every process under the server, and the commands of the saved layout | an agent runs as `claude`, `node .../claude-code/cli.js`, or a script |
+| protected program | every process under the server; the saved layout only while a command pane waits to run (first, or again after it ended), or when no pane process is in sight or no pane states can be read | an agent runs as `claude`, `node .../claude-code/cli.js`, or a script; zellij leaves in the layout an agent that has quit |
 | exited time | the newest modification time in the session's `session_info` directory | frozen when the server ended |
 
 ## Decisions

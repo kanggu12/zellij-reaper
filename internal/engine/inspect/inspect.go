@@ -363,7 +363,7 @@ func (v snapshot) running(s *Session) {
 	if s.Facts.LastActive.IsZero() {
 		s.Facts.LastActive, s.Facts.ActivitySource = s.Files.Newest, "session files"
 	}
-	s.Facts.ProtectedCommand = protectedCommand(v.table, s.Server, s.Files, v.rules.ProtectCommands)
+	s.Facts.ProtectedCommand = protectedCommand(v.table, s.Server, len(s.Panes), s.Files, v.rules.ProtectCommands)
 	s.Agents = agentsAt(v.table, s.Panes, v.rules.Agents, v.repos, v.src.ProcRoot)
 	if s.Socket != "" && !s.Files.LayoutBorn.IsZero() {
 		if sock, ok := zellij.Born(s.Socket); ok {

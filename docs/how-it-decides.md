@@ -87,7 +87,7 @@ dashboard's detail panel marks with ✗.
 | `name-unknown` | zellij's session index is there but cannot be read, so the name, and whether it is protected, cannot be told: zellij then lists the sessions it keeps by id under their ids | `SKIP name unknown (zellij's session index cannot be read)` |
 | `no-info` | zellij has written nothing about the session yet | `SKIP no session_info dir (unknown state)` |
 | `exited-live` | listed as exited, but a server still listens on its socket | `SKIP EXITED, but a server still serves it (pid 123)` |
-| `protected-command` | a program from `protect_commands` runs in it, or its layout starts one | `SKIP protected command running (claude)` |
+| `protected-command` | a program from `protect_commands` runs in it, or its saved layout names one while a command pane waits to run, no pane process is in sight or no pane states can be read | `SKIP protected command running (claude)` |
 | `no-activity` | the time of its last use cannot be read | `SKIP cannot read activity time` |
 | `exited-recent` | exited less than `exited_after` ago | `SKIP EXITED 5h ago, reaped after 3d` |
 | `exited-old` | exited `exited_after` ago or more: **deleted** | `REAP EXITED, 4d 2h since last activity` |
@@ -156,8 +156,12 @@ dashboard's detail panel marks with ✗.
   process. On Windows the console host each pane runs behind is not a pane. A command in
   the foreground or the background, or a program the pane runs itself (`zellij run`, a command pane from a layout), makes
   it busy, and so does a job with its input redirected (`nohup`).
-- **Protected programs** are looked for in every process under the server and in the commands of the saved layout. A
-  program matches by its process name, its executable's name or the script an interpreter runs, as a whole word:
+- **Protected programs** are looked for in every process under the server. The saved layout counts only where the
+  processes cannot tell: when no pane process is in sight or no pane states can be read, or while zellij holds a
+  command pane that waits to run, before its first run or again after its program ended, which leaves no process to
+  find. zellij saves whatever a pane runs at that moment, an agent typed at a shell included, and stops saving the
+  layout once a session is down to one plain shell, so the file can name an agent that quit long ago. A program
+  matches by its process name, its executable's name or the script an interpreter runs, as a whole word:
   `node .../claude-code/cli.js` matches `claude`, `claudette` does not.
 - **The server** is found from the socket file. On Linux its inode leads, through the kernel's socket table, to the
   process listening on it; on macOS its creation time matches the server that started then; on Windows the file holds

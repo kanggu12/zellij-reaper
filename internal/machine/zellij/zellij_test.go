@@ -3,6 +3,7 @@ package zellij
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -732,6 +733,34 @@ panes {
 	got := strings.Join(md.TitlesByFocus(), " | ")
 	if got != "focused in the first tab | focused in the second tab | beside it" {
 		t.Errorf("titles by focus: %s", got)
+	}
+}
+
+func TestHasHeldPane(t *testing.T) {
+	// pane writes one pane block the way zellij lays it out (0.43 to 0.45).
+	pane := func(plugin, exited, held bool) string {
+		return fmt.Sprintf("    pane {\n        is_plugin %t\n        exited %t\n        is_held %t\n    }\n", plugin, exited, held)
+	}
+	cases := []struct {
+		name string
+		text string
+		want bool
+	}{
+		{"a shell and the tab bar", "panes {\n" + pane(false, false, false) + pane(true, false, false) + "}\n", false},
+		// zellij marks an ended command pane both exited and held.
+		{"a command pane that ended", "panes {\n" + pane(false, false, false) + pane(false, true, true) + "}\n", true},
+		// A start_suspended pane, or one in a session zellij brought back.
+		{"a command pane before its first run", "panes {\n" + pane(false, false, false) + pane(false, false, true) + "}\n", true},
+		// A file that leaves is_held out still says the command ended.
+		{"exited with no is_held line", "panes {\n    pane {\n        is_plugin false\n        exited true\n    }\n}\n", true},
+		// A plugin runs no command, whatever the file says.
+		{"a plugin marked held", "panes {\n" + pane(false, false, false) + pane(true, true, true) + "}\n", false},
+		{"no panes at all", "", false},
+	}
+	for _, c := range cases {
+		if got := ParseMetadata(c.text).HasHeldPane(); got != c.want {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
 	}
 }
 

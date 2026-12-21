@@ -6,6 +6,15 @@ that only fixes raises the patch number. Each release's section here is its rele
 
 ## [Unreleased]
 
+### Fixed
+
+- A session where a coding agent had quit was kept for good as `protected command running (claude)`. zellij saves in
+  a session's layout the program each pane runs, an agent typed at a shell included, and stops saving it once the
+  session is down to one plain shell, so the layout went on naming the agent. Now the processes decide whenever the
+  panes can be seen. The layout counts only while a command pane waits to run, before its first run or again after it
+  ended, or when no pane process is in sight or no pane states can be read. Such a session now waits `idle_after` like
+  any other.
+
 ## [0.17.1] - 2026-11-17
 
 On a mirror, asking for an older release gives a command that installs it from the mirror.

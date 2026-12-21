@@ -10,14 +10,28 @@ import (
 )
 
 // protectedCommand finds a protected program in a running session: in its
-// process tree, or among the commands its layout starts.
-func protectedCommand(t *procfs.Table, server *procfs.Server, f zellij.Files, protect []string) string {
+// process tree, or, where the process tree cannot tell, in its saved layout.
+//
+// The layout only speaks for what the process tree cannot show. zellij saves
+// in it the program each pane runs at that moment, `claude` typed at a shell
+// included, and stops saving once the session is down to one plain shell: the
+// file can name an agent that quit hours ago. So when the tree shows the
+// session's panes (panes > 0), the layout counts only while zellij holds a
+// command pane that waits to run, first or again, which has no process to
+// find; or while zellij has written no pane states to tell that by.
+func protectedCommand(t *procfs.Table, server *procfs.Server, panes int, f zellij.Files, protect []string) string {
 	if len(protect) == 0 {
 		return ""
 	}
 	if server != nil {
 		if want := ProtectedProgram(t, server.PID, protect); want != "" {
 			return want
+		}
+		// The panes are in sight and none runs a protected program; a saved
+		// command still matters for a pane zellij holds with no process, and
+		// when the metadata that would show one is not there to read.
+		if panes > 0 && len(f.Metadata.Panes) > 0 && !f.Metadata.HasHeldPane() {
+			return ""
 		}
 	}
 	for _, want := range protect {

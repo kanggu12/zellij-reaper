@@ -238,6 +238,10 @@ type PaneMeta struct {
 	Plugin bool
 	// Exited is true for a command pane whose command has finished.
 	Exited bool
+	// Held is true for a command pane zellij holds with no process: one whose
+	// command has finished, and one that waits for its first run (a layout's
+	// start_suspended pane, or a session zellij brought back).
+	Held bool
 	// Focused is true for the pane that has the focus in its tab, and Tab is
 	// the position of that tab.
 	Focused bool
@@ -304,6 +308,8 @@ func ParseMetadata(text string) Metadata {
 				cur.Plugin = true
 			case field == "exited true":
 				cur.Exited = true
+			case field == "is_held true":
+				cur.Held = true
 			case field == "is_focused true":
 				cur.Focused = true
 			case strings.HasPrefix(field, "tab_position "):
@@ -316,6 +322,20 @@ func ParseMetadata(text string) Metadata {
 		}
 	}
 	return md
+}
+
+// HasHeldPane reports whether zellij holds a command pane that waits to run:
+// for the first time, or again after its command finished. Such a pane has no
+// process, so only the layout says what it runs.
+func (m Metadata) HasHeldPane() bool {
+	for _, p := range m.Panes {
+		// A plugin pane never runs a command of its own. An ended pane is a
+		// held one too; Exited also covers a file that leaves is_held out.
+		if (p.Held || p.Exited) && !p.Plugin {
+			return true
+		}
+	}
+	return false
 }
 
 // TerminalTitles returns the titles of the panes that are not plugins.

@@ -275,8 +275,10 @@ idle_after = "1h"
 exited_after = "3d"
 protect_commands = ["claude"]
 EOF
-# A stand-in coding agent: a program named claude that stays running.
-printf '#!/bin/sh\nsleep 100000\n' >/usr/local/sbin/claude
+# A stand-in coding agent: a program named claude that stays running, or with
+# --exit ends at once, as an agent a person quits. The $1 is the stand-in's.
+# shellcheck disable=SC2016
+printf '#!/bin/sh\n[ "$1" = --exit ] && exit 0\nsleep 100000\n' >/usr/local/sbin/claude
 chmod +x /usr/local/sbin/claude
 # A named command pane: busy (so the forced pass keeps it) and informative.
 printf 'layout {\n    cwd "/srv/web-app"\n    pane name="build watcher" command="sleep" {\n        args "100000"\n    }\n}\n' >/tmp/named.kdl
@@ -425,6 +427,66 @@ check "the recent exited session is gone" gone exited-new
 for s in shell-busy cmd-pane agent attached keepme named; do
   check "$s is still kept" listed "$s"
 done
+
+echo "-- a protected program that ended"
+# An agent typed at a shell, then quit. zellij saved the layout while it ran,
+# naming it, and saves none of a session down to one plain shell, so the file
+# can name it long after. Nothing runs: the session waits like any idle one.
+start agent-quit
+# zellij types into the pane a client looks at: a session with no client takes
+# no keys. The client is not asked about (list-clients on 0.43.1 can stop a
+# session saving its layout), only given the time the attached scenario gives.
+{ script -qfec "$Z attach agent-quit" /dev/null >/dev/null 2>&1 & }
+quit_client=$!
+sleep 2
+# Typed once more if the first keys found no client yet.
+for _ in 1 2; do
+  $Z --session agent-quit action write-chars 'claude' >/dev/null 2>&1
+  $Z --session agent-quit action write 13 >/dev/null 2>&1
+  for _ in $(seq 50); do runs_in agent-quit claude && break; sleep 0.1; done
+  runs_in agent-quit claude && break
+done
+check "the agent runs at the shell" runs_in agent-quit claude
+for _ in $(seq 100); do grep -q claude "$INFO/$(file_of agent-quit)/session-layout.kdl" 2>/dev/null && break; sleep 0.1; done
+check "zellij saves the layout naming it" grep -q claude "$INFO/$(file_of agent-quit)/session-layout.kdl"
+# Ctrl+C at the terminal ends it, as quitting would; then the client leaves.
+$Z --session agent-quit action write 3 >/dev/null 2>&1
+agent_gone() { ! runs_in agent-quit claude; }
+for _ in $(seq 100); do agent_gone && break; sleep 0.1; done
+check "the agent has quit" agent_gone
+kill "$quit_client" 2>/dev/null
+for _ in $(seq 50); do [ "$(code agent-quit)" != attached ] && break; sleep 0.1; done
+# Three saves at one a second: whatever zellij does with the file, it has done.
+# The file must still name the agent, or the check below proves nothing.
+sleep 3
+check "the layout still names the agent that quit" grep -q claude "$INFO/$(file_of agent-quit)/session-layout.kdl"
+age_ptys agent-quit '-3 hours'
+check "an agent that quit keeps it no longer" is_code agent-quit idle-old
+# A command pane whose agent ended: zellij holds the pane to run it again on
+# Enter, with no process left, so only the layout says what it runs. The run
+# is sent once more if nothing came of it (0.43.1 has lost one).
+start held-agent
+for _ in 1 2; do
+  $Z --session held-agent run -- claude --exit >/dev/null 2>&1
+  for _ in $(seq 100); do grep -q 'exited true' "$INFO/$(file_of held-agent)/session-metadata.kdl" 2>/dev/null && break; sleep 0.1; done
+  grep -q 'exited true' "$INFO/$(file_of held-agent)/session-metadata.kdl" 2>/dev/null && break
+done
+check "zellij marks the command pane as ended" grep -q 'exited true' "$INFO/$(file_of held-agent)/session-metadata.kdl"
+for _ in $(seq 100); do grep -q claude "$INFO/$(file_of held-agent)/session-layout.kdl" 2>/dev/null && break; sleep 0.1; done
+age_ptys held-agent '-3 hours'
+check "an ended agent's command pane keeps it" is_code held-agent protected-command
+# A command pane that waits for its first run, as a layout's start_suspended
+# pane does and as the agent of a session zellij brought back does.
+printf 'layout {\n    pane\n    pane command="claude" start_suspended=true {\n        args "--resume"\n    }\n}\n' >/tmp/suspended.kdl
+start agent-waits /tmp/suspended.kdl
+for _ in $(seq 100); do grep -q 'is_held true' "$INFO/$(file_of agent-waits)/session-metadata.kdl" 2>/dev/null && break; sleep 0.1; done
+check "zellij holds the command pane before its first run" grep -q 'is_held true' "$INFO/$(file_of agent-waits)/session-metadata.kdl"
+# The layout comes a moment after the metadata; until then nothing names the agent.
+for _ in $(seq 100); do grep -q claude "$INFO/$(file_of agent-waits)/session-layout.kdl" 2>/dev/null && break; sleep 0.1; done
+check "zellij saves the waiting pane's layout" grep -q claude "$INFO/$(file_of agent-waits)/session-layout.kdl"
+age_ptys agent-waits '-3 hours'
+check "an agent waiting for its first run keeps it" is_code agent-waits protected-command
+for s in agent-quit held-agent agent-waits; do delete_it "$s"; done
 
 echo "-- auto_rename"
 # Sessions zellij could have named, showing something to be named after: a title,

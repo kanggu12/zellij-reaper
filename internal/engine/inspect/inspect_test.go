@@ -3,6 +3,7 @@ package inspect_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
@@ -253,16 +254,38 @@ func TestProtectedCommands(t *testing.T) {
 	// Through node, as the npm package runs.
 	m.server(t, "node", "node", 200, testutil.Metadata(0, "x"), "")
 	m.pane(t, 201, 200, "node", []string{"node", "/usr/lib/node_modules/@anthropic-ai/claude-code/cli.js"}, now)
-	// Only in the layout: the pane's process has exited, the layout keeps it.
-	m.server(t, "layout", "layout", 300, testutil.Metadata(0, "x"), "layout {\n    pane command=\"codex\" {\n    }\n}\n")
+	// Only in the layout: the command pane's program has finished and zellij
+	// holds the pane to run it again, so no process is left to find.
+	// heldPane is session metadata with a shell and a command pane zellij
+	// holds, its command ended (exited true) or not run yet (exited false).
+	heldPane := func(exited bool) string {
+		return "panes {\n    pane {\n        is_plugin false\n        title \"-bash\"\n        exited false\n        is_held false\n    }\n" +
+			fmt.Sprintf("    pane {\n        is_plugin false\n        title \"agent\"\n        exited %t\n        is_held true\n    }\n}\n", exited)
+	}
+	m.server(t, "layout", "layout", 300, heldPane(true), "layout {\n    pane command=\"codex\" {\n    }\n}\n")
 	m.pane(t, 301, 300, "bash", []string{"-bash"}, now)
 	// A word that only contains the name is not the program.
 	m.server(t, "lookalike", "lookalike", 400, testutil.Metadata(0, "x"), "")
 	m.pane(t, 401, 400, "bash", []string{"-bash"}, now)
 	m.proc.Add(testutil.Proc{PID: 402, PPID: 401, Comm: "vim", Argv: []string{"vim", "claudette.txt"}})
+	// The agent quit and its shell is all that is left. zellij saved the
+	// layout while the agent ran and saves no layout of one plain shell, so the
+	// file still names it: the process tree shows nothing runs.
+	m.server(t, "quit", "quit", 500, testutil.Metadata(0, ""), "layout {\n    pane command=\"claude\" {\n        args \"--resume\"\n    }\n}\n")
+	m.pane(t, 501, 500, "bash", []string{"/bin/bash"}, now)
+	// No pane process in sight: the layout is all there is to go by.
+	m.server(t, "unseen", "unseen", 600, testutil.Metadata(0, "x"), "layout {\n    pane command=\"claude\" {\n    }\n}\n")
+	// A command pane that waits for its first run: a layout's start_suspended
+	// pane, or the agent of a session zellij brought back.
+	m.server(t, "suspended", "suspended", 700, heldPane(false), "layout {\n    pane\n    pane command=\"claude\" {\n        args \"--resume\"\n    }\n}\n")
+	m.pane(t, 701, 700, "bash", []string{"-bash"}, now)
+	// No pane states written to tell a held pane by: the layout counts.
+	m.server(t, "nometa", "nometa", 800, "", "layout {\n    pane command=\"claude\" {\n    }\n}\n")
+	m.pane(t, 801, 800, "bash", []string{"-bash"}, now)
 
-	got := m.gather(t, true, running("native"), running("node"), running("layout"), running("lookalike"))
-	want := []string{"claude", "claude", "codex", ""}
+	got := m.gather(t, true, running("native"), running("node"), running("layout"), running("lookalike"), running("quit"), running("unseen"),
+		running("suspended"), running("nometa"))
+	want := []string{"claude", "claude", "codex", "", "", "claude", "claude", "claude"}
 	for i, s := range got {
 		if s.Facts.ProtectedCommand != want[i] {
 			t.Errorf("%s: protected command %q, want %q", s.Name(), s.Facts.ProtectedCommand, want[i])
