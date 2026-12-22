@@ -6,6 +6,8 @@ that only fixes raises the patch number. Each release's section here is its rele
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-22
+
 A coding agent's session that works outside any git repository is named after the folder it works in.
 
 ### Added
@@ -862,7 +864,8 @@ These were wrong in the shell version:
 - `recover --aggressive` stopped the servers of renamed sessions as if they were orphans.
 - A pass that found no sessions was logged as `zellij list-sessions failed`.
 
-[Unreleased]: https://github.com/kanggu12/zellij-reaper/compare/v0.17.2...HEAD
+[Unreleased]: https://github.com/kanggu12/zellij-reaper/compare/v0.18.0...HEAD
+[0.18.0]: https://github.com/kanggu12/zellij-reaper/releases/tag/v0.18.0
 [0.17.2]: https://github.com/kanggu12/zellij-reaper/releases/tag/v0.17.2
 [0.17.1]: https://github.com/kanggu12/zellij-reaper/releases/tag/v0.17.1
 [0.17.0]: https://github.com/kanggu12/zellij-reaper/releases/tag/v0.17.0
