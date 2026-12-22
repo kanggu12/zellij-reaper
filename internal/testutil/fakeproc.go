@@ -37,6 +37,12 @@ type Proc struct {
 	Started time.Duration
 	// Env is the environment it started with, as KEY=value strings.
 	Env []string
+	// Terminals is how many terminals it holds the master end of, as a server
+	// does for its panes.
+	Terminals int
+	// Unseen are children another user's processes run, on a machine that
+	// lists them for their parent and shows no more of them (hidepid).
+	Unseen []int
 }
 
 // FakeProc is a directory laid out like /proc.
@@ -88,6 +94,15 @@ func (f *FakeProc) Add(p Proc) {
 	}
 	for i, ino := range p.Sockets {
 		must(f.t, os.Symlink(fmt.Sprintf("socket:[%d]", ino), filepath.Join(dir, "fd", strconv.Itoa(3+i))))
+	}
+	for i := range p.Terminals {
+		must(f.t, os.Symlink("/dev/pts/ptmx", filepath.Join(dir, "fd", strconv.Itoa(200+i))))
+	}
+	if len(p.Unseen) > 0 {
+		// By a thread of its own, as zellij starts its panes.
+		task := filepath.Join(dir, "task", strconv.Itoa(p.PID+7))
+		must(f.t, os.MkdirAll(task, 0o755))
+		must(f.t, os.WriteFile(filepath.Join(task, "children"), []byte(strings.Trim(fmt.Sprint(p.Unseen), "[]")+" "), 0o644))
 	}
 	if p.Cwd != "" {
 		must(f.t, os.Symlink(p.Cwd, filepath.Join(dir, "cwd")))

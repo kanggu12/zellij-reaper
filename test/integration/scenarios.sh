@@ -1104,6 +1104,24 @@ case "$($Z --version)" in
   *) check "past the wait it is deleted" gone all-ended ;;
 esac
 $Z delete-session all-ended --force >/dev/null 2>&1
+# The same with a job the command left behind: it is under process 1 by now,
+# no child of the server's, and still has the pane's terminal open.
+printf 'layout {\n  pane command="bash" {\n    args "-c" "setsid sleep 66666 & sleep 1"\n  }\n}\n' >/tmp/left.kdl
+timeout 20 $Z --layout /tmp/left.kdl attach --create-background all-ended >/dev/null 2>&1
+wait_reachable all-ended
+for _ in $(seq 100); do
+  ended=$(server_pid all-ended)
+  [ -n "$ended" ] && [ -z "$(pgrep -P "$ended")" ] && pgrep -f '^sleep 66666' >/dev/null && break
+  sleep 0.1
+done
+sleep 2
+check "a pass succeeds" $R run --quiet
+hours_ago
+sleep 7
+check "a pass succeeds" $R run --quiet
+check "a job left behind keeps the session" still_listed all-ended
+check "and runs on" pgrep -f '^sleep 66666'
+$Z delete-session all-ended --force >/dev/null 2>&1
 
 echo "-- only the session zellij lists is judged"
 # A server started with another socket directory, as an older zellij's has, or

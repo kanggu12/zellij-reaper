@@ -134,9 +134,13 @@ func (e *Env) nameFor(s inspect.Session, taken map[string]bool, dropTail bool) (
 	if s.Socket != "" && !s.ByID {
 		budget = rename.BaseBudgetFor(zellij.NameRoom(filepath.Dir(s.Socket)), rename.Stamp(e.Config.AutoRenameStamp))
 	}
+	busy := s.Facts.BusyWith
+	if busy == inspect.Unseen {
+		busy = ""
+	}
 	base := rename.Suggest(rename.Input{
 		Titles:      s.Files.Metadata.TitlesByFocus(),
-		Busy:        s.Facts.BusyWith,
+		Busy:        busy,
 		Cwd:         s.WorkDir(),
 		Home:        e.Home,
 		Host:        e.Host,

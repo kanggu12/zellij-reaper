@@ -111,8 +111,8 @@ type Facts struct {
 	// running in the first busy pane, or empty when every pane is at a prompt.
 	PaneCount int
 	BusyWith  string
-	// Childless is true when the server has no child process at all, so
-	// nothing runs in any pane.
+	// Childless is true when the server has no child process and holds no
+	// terminal, so nothing runs in any pane.
 	Childless bool
 }
 

@@ -656,10 +656,42 @@ func TestAServerWithNothingUnderItIsChildless(t *testing.T) {
 	m.proc.Add(testutil.Proc{PID: 201, PPID: 200, Comm: "sync", Argv: []string{"sync"}, Stdin: "/dev/null"})
 	m.server(t, "shell", "shell", 300, testutil.Metadata(0, "x"), "")
 	m.pane(t, 301, 300, "bash", []string{"-bash"}, now)
-	want := map[string]bool{"ended": true, "helper": false, "shell": false, "missing": false}
-	for _, s := range m.gather(t, true, running("ended"), running("helper"), running("shell"), running("missing")) {
+	// A job its command left behind, under process 1 by now, writes to the
+	// pane: the server holds the terminal for it.
+	m.server(t, "job", "job", 400, testutil.Metadata(0, "x"), "")
+	if err := os.Symlink("/dev/pts/ptmx", filepath.Join(m.proc.Root, "400", "fd", "20")); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]bool{"ended": true, "helper": false, "shell": false, "job": false, "missing": false}
+	for _, s := range m.gather(t, true, running("ended"), running("helper"), running("shell"), running("job"), running("missing")) {
 		if s.Facts.Childless != want[s.Name()] {
 			t.Errorf("%s: childless %v, panes %d", s.Name(), s.Facts.Childless, s.Facts.PaneCount)
+		}
+	}
+}
+
+func TestAProgramThisUserCannotSeeIsBusy(t *testing.T) {
+	// On a machine that hides other users' processes, a job run with sudo is
+	// only a number among its shell's children, and a pane that runs one
+	// itself only one among the server's.
+	m := newMachine(t)
+	m.server(t, "typed", "typed", 100, testutil.Metadata(0, "x"), "")
+	m.proc.Add(testutil.Proc{PID: 101, PPID: 100, Comm: "bash", Argv: []string{"-bash"}, Unseen: []int{150}})
+	m.server(t, "ran", "ran", 200, testutil.Metadata(0, "x"), "")
+	m.pane(t, 201, 200, "bash", []string{"-bash"}, now.Add(-5*time.Hour))
+	m.proc.Add(testutil.Proc{PID: 200, PPID: 1, Comm: "zellij", Argv: []string{"/usr/bin/zellij", "--server", filepath.Join(m.sockDir, "ran")}, Unseen: []int{201, 250}})
+	m.proc.AddSocket(200, 2000)
+	busy := func(name string) string { return m.gather(t, true, running(name))[0].Facts.BusyWith }
+	for _, name := range []string{"typed", "ran"} {
+		if got := busy(name); got != "another user's program" {
+			t.Errorf("%s: busy with %q", name, got)
+		}
+	}
+	// Where every process is in sight, one that is not is gone.
+	m.proc.Add(testutil.Proc{PID: 1, Comm: "init"})
+	for _, name := range []string{"typed", "ran"} {
+		if got := busy(name); got != "" {
+			t.Errorf("%s, all in sight: busy with %q", name, got)
 		}
 	}
 }

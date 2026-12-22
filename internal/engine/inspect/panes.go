@@ -50,21 +50,37 @@ func panes(t *procfs.Table, server int, shells map[string]bool) []Pane {
 			// A shell with a child is running a command in the foreground or
 			// the background.
 			pane.Busy = short(kids[0].CommandLine())
+		} else if t.HiddenChild(p.PID) != 0 {
+			pane.Busy = Unseen
 		}
 		if tty := p.Stdin; tty != "" && strings.HasPrefix(tty, "/") && tty != "/dev/null" {
 			pane.LastIO = procfs.LastIO(tty)
 		}
 		out = append(out, pane)
 	}
+	// A pane whose own program is another user's (zellij run -- sudo ...).
+	if pid := t.HiddenChild(server); pid != 0 {
+		out = append(out, Pane{PID: pid, Command: Unseen, Busy: Unseen})
+	}
 	return out
 }
 
-// childless reports whether a server has no child process at all. Every pane's
-// program is the server's child, so nothing runs in any pane then: the session
-// is starting or stopping, or its panes hold commands that ended, or never ran,
-// and wait for Enter. A child that is no pane (isHelper) makes it false: it was
-// told from a pane by signs, and a session is not given up on those.
+// Unseen stands for a command another user's process runs, on a machine that
+// shows this user none of it. It names no session.
+const Unseen = "another user's program"
+
+// childless reports whether nothing at all runs in a server's panes: it has no
+// child process, which every pane's program is, and holds no terminal, which it
+// does while anything has a pane's open, a job its command left behind among
+// them. The session is starting or stopping then, or its panes hold commands
+// that ended, or never ran, and wait for Enter. A child that is no pane
+// (isHelper) makes it false: it was told from a pane by signs, and a session is
+// not given up on those. So does a system that does not tell what terminals a
+// process holds: every one but Linux.
 func childless(t *procfs.Table, server int) bool {
+	if holds, known := t.HoldsTerminal(server); holds || !known {
+		return false
+	}
 	for _, p := range t.Children(server) {
 		if !p.IsZombie() {
 			return false

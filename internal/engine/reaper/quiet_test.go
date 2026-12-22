@@ -135,8 +135,8 @@ func TestThePassesOwnQuestionsAreNoUse(t *testing.T) {
 	if err := touchAll(filepath.Join(w.env.Sources.InfoDir, "idle-old"), start.Add(178*time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	for _, m := range []int{180, 240, 300} {
-		if run(start.Add(time.Duration(m)*time.Minute), false) {
+	for _, m := range []int{180, 240, 300, 355} {
+		if run(start.Add(time.Duration(m)*time.Minute), m%60 != 0) {
 			t.Fatalf("reaped %d minutes after someone used it", m-178)
 		}
 	}

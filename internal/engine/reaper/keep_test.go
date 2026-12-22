@@ -171,6 +171,25 @@ func TestAJobStartedBeforeTheDeleteKeepsTheSession(t *testing.T) {
 	}
 }
 
+func TestAProgramNobodySeesNamesNoSession(t *testing.T) {
+	// busy's shell runs a program of another user's, hidden from this one:
+	// the words that stand for it say nothing of the session.
+	w := newWorldWith(t, "busy", "quiet-mouse", true)
+	w.env.Config.AutoRename = true
+	w.fp.Remove(201)
+	w.fp.Add(testutil.Proc{PID: 201, PPID: 200, Comm: "bash", Argv: []string{"-bash"}, Cwd: "/srv/handbook", Unseen: []int{250}})
+	testutil.SessionFiles(t, w.env.Sources.InfoDir, "busy", testutil.Metadata(0, "Pane #1"), "", time.Now())
+	if _, err := reaper.Run(t.Context(), w.env, reaper.Options{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(w.zj.renamed, ","); got != "busy->handbook" {
+		t.Errorf("renamed %q, log:\n%s", got, w.log(t))
+	}
+	if !strings.Contains(w.log(t), "] busy [RUNNING] panes={Pane #1} :: SKIP running in a pane: another user's program\n") {
+		t.Errorf("log:\n%s", w.log(t))
+	}
+}
+
 func TestASessionMadeAnewUnderTheNameIsKept(t *testing.T) {
 	// gone goes first. Meanwhile someone deletes idle-old and makes another
 	// session of that name: its server has another pid, and the old one's

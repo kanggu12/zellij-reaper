@@ -150,6 +150,58 @@ func (t *Table) Cwd(pid int) string {
 	return p
 }
 
+// HoldsTerminal reports whether a process holds the master end of a terminal,
+// as a zellij server does for every pane while any process has the pane's end
+// open, wherever that process is in the tree. known is false where the open
+// files cannot be read.
+func (t *Table) HoldsTerminal(pid int) (holds, known bool) {
+	// A native reader without a /proc does not tell.
+	if t.Root == Native {
+		return false, false
+	}
+	dir := filepath.Join(t.Root, strconv.Itoa(pid), "fd")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false, false
+	}
+	for _, e := range entries {
+		to, err := os.Readlink(filepath.Join(dir, e.Name()))
+		// One closed since the listing is held no more.
+		if err != nil && !os.IsNotExist(err) {
+			return false, false
+		}
+		// /dev/ptmx, or /dev/pts/ptmx where that is a link to it.
+		if filepath.Base(to) == "ptmx" {
+			return true, true
+		}
+	}
+	return false, true
+}
+
+// HiddenChild is a child of pid that this user cannot see, 0 for none. A /proc
+// mounted with hidepid shows a user their own processes only, and a program
+// sudo runs is root's: the shell it was typed at would look like one at its
+// prompt. The kernel still lists it among its parent's children. Only a table
+// without process 1, which every machine has, is one with processes hidden.
+func (t *Table) HiddenChild(pid int) int {
+	if t.Root == Native || t.ByPID[1] != nil {
+		return 0
+	}
+	// Each thread has the children it started: a server starts its panes from
+	// one that is not its first.
+	tasks := filepath.Join(t.Root, strconv.Itoa(pid), "task")
+	threads, _ := os.ReadDir(tasks)
+	for _, th := range threads {
+		raw, _ := os.ReadFile(filepath.Join(tasks, th.Name(), "children"))
+		for _, f := range strings.Fields(string(raw)) {
+			if c, err := strconv.Atoi(f); err == nil && t.ByPID[c] == nil {
+				return c
+			}
+		}
+	}
+	return 0
+}
+
 // envDir reads a variable from root/<pid>/environ: the strings the process
 // started with, each ending in a NUL.
 func envDir(root string, pid int, key string) (string, bool) {
