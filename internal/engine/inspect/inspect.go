@@ -354,7 +354,6 @@ func (v snapshot) running(s *Session) {
 		}
 	}
 	s.Facts.PaneCount = len(s.Panes)
-	s.Facts.Childless = s.Server != nil && childless(v.table, s.Server.PID)
 	for _, p := range s.Panes {
 		if p.Busy != "" {
 			s.Facts.BusyWith = p.Busy
@@ -369,6 +368,18 @@ func (v snapshot) running(s *Session) {
 		if p.LastIO.After(s.Facts.LastActive) {
 			s.Facts.LastActive, s.Facts.ActivitySource = p.LastIO, "pane terminals"
 		}
+	}
+	// The terminals the server holds are the panes', and one more where a
+	// command ended and a job it left behind goes on printing: that pane has
+	// no process to read the terminal from.
+	if s.Server != nil {
+		ttys, known := v.table.Terminals(s.Server.PID)
+		for _, tty := range ttys {
+			if at := procfs.LastIO(tty); at.After(s.Facts.LastActive) {
+				s.Facts.LastActive, s.Facts.ActivitySource = at, "pane terminals"
+			}
+		}
+		s.Facts.Childless = childless(v.table, s.Server.PID, ttys, known)
 	}
 	if s.Facts.LastActive.IsZero() {
 		s.Facts.LastActive, s.Facts.ActivitySource = s.Files.Newest, "session files"

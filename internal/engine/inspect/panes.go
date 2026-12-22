@@ -76,9 +76,9 @@ const Unseen = "another user's program"
 // that ended, or never ran, and wait for Enter. A child that is no pane
 // (isHelper) makes it false: it was told from a pane by signs, and a session is
 // not given up on those. So does a system that does not tell what terminals a
-// process holds: every one but Linux.
-func childless(t *procfs.Table, server int) bool {
-	if holds, known := t.HoldsTerminal(server); holds || !known {
+// process holds (ttys, procfs.Table.Terminals): every one but Linux.
+func childless(t *procfs.Table, server int, ttys []string, known bool) bool {
+	if len(ttys) > 0 || !known {
 		return false
 	}
 	for _, p := range t.Children(server) {

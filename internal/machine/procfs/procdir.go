@@ -150,32 +150,47 @@ func (t *Table) Cwd(pid int) string {
 	return p
 }
 
-// HoldsTerminal reports whether a process holds the master end of a terminal,
-// as a zellij server does for every pane while any process has the pane's end
-// open, wherever that process is in the tree. known is false where the open
-// files cannot be read.
-func (t *Table) HoldsTerminal(pid int) (holds, known bool) {
+// Terminals are the terminals a process holds the master end of, as a zellij
+// server does for every pane while any process has the pane's end open, wherever
+// that process is in the tree: "/dev/pts/3", or "" for one whose number cannot
+// be read. known is false where the open files cannot be.
+func (t *Table) Terminals(pid int) (ttys []string, known bool) {
 	// A native reader without a /proc does not tell.
 	if t.Root == Native {
-		return false, false
+		return nil, false
 	}
-	dir := filepath.Join(t.Root, strconv.Itoa(pid), "fd")
-	entries, err := os.ReadDir(dir)
+	dir := filepath.Join(t.Root, strconv.Itoa(pid))
+	entries, err := os.ReadDir(filepath.Join(dir, "fd"))
 	if err != nil {
-		return false, false
+		return nil, false
 	}
 	for _, e := range entries {
-		to, err := os.Readlink(filepath.Join(dir, e.Name()))
+		to, err := os.Readlink(filepath.Join(dir, "fd", e.Name()))
 		// One closed since the listing is held no more.
 		if err != nil && !os.IsNotExist(err) {
-			return false, false
+			return nil, false
 		}
 		// /dev/ptmx, or /dev/pts/ptmx where that is a link to it.
-		if filepath.Base(to) == "ptmx" {
-			return true, true
+		if filepath.Base(to) != "ptmx" {
+			continue
+		}
+		info, _ := os.ReadFile(filepath.Join(dir, "fdinfo", e.Name()))
+		ttys = append(ttys, ttyOf(string(info)))
+	}
+	return ttys, true
+}
+
+// ttyOf is the terminal the master end in a file of fdinfo belongs to: its
+// "tty-index:" line has the number under /dev/pts.
+func ttyOf(fdinfo string) string {
+	for line := range strings.SplitSeq(fdinfo, "\n") {
+		if n, ok := strings.CutPrefix(line, "tty-index:"); ok {
+			if i, err := strconv.Atoi(strings.TrimSpace(n)); err == nil {
+				return "/dev/pts/" + strconv.Itoa(i)
+			}
 		}
 	}
-	return false, true
+	return ""
 }
 
 // HiddenChild is a child of pid that this user cannot see, 0 for none. A /proc

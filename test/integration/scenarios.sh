@@ -1122,6 +1122,15 @@ check "a pass succeeds" $R run --quiet
 check "a job left behind keeps the session" still_listed all-ended
 check "and runs on" pgrep -f '^sleep 66666'
 $Z delete-session all-ended --force >/dev/null 2>&1
+# And with a shell at its prompt beside it, unused for hours: what the job
+# prints is a use of the session, though no process of a pane has its terminal.
+printf 'layout {\n  pane\n  pane command="bash" {\n    args "-c" "setsid bash -c \\"while :; do echo tick; sleep 1; done\\" & sleep 1"\n  }\n}\n' >/tmp/beside.kdl
+start beside /tmp/beside.kdl
+sleep 3
+age_ptys beside '-3 hours'
+sleep 2
+check "a job that prints beside an idle shell is a use" is_code beside idle-recent
+$Z delete-session beside --force >/dev/null 2>&1
 
 echo "-- only the session zellij lists is judged"
 # A server started with another socket directory, as an older zellij's has, or

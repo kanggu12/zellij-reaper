@@ -2,6 +2,16 @@ package procfs
 
 import "testing"
 
+func TestTtyOf(t *testing.T) {
+	// As Linux writes it for a terminal's master end, and for another file.
+	if got := ttyOf("pos:\t0\nflags:\t02100002\nmnt_id:\t27\nino:\t89\ntty-index:\t12\n"); got != "/dev/pts/12" {
+		t.Errorf("a master end: %q", got)
+	}
+	if got := ttyOf("pos:\t0\nflags:\t0100002\n"); got != "" {
+		t.Errorf("another file: %q", got)
+	}
+}
+
 func TestDevOfMount(t *testing.T) {
 	// A disk, a btrfs subvolume (stat gives its files a device of their own,
 	// 0:45 say), and a line cut short.
