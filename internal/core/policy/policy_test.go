@@ -51,6 +51,17 @@ func TestDecideTable(t *testing.T) {
 		{"attached", func() Facts { f := idle(); f.Attached = Yes; return f }, th, Keep, Attached},
 		{"attach unknown", func() Facts { f := idle(); f.Attached = Unknown; return f }, th, Keep, AttachUnknown},
 		{"no panes", func() Facts { f := idle(); f.PaneCount = 0; return f }, th, Keep, NoPanes},
+		// A server with nothing under it at all for the whole wait: its
+		// panes hold commands that ended. Before that, or with no wait to
+		// tell by, it may be starting.
+		{"nothing runs, for long", func() Facts { f := idle(); f.PaneCount, f.Childless = 0, true; return f }, th, Reap, IdleOld},
+		{"nothing runs, for 10m", func() Facts {
+			f := idle()
+			f.PaneCount, f.Childless, f.LastActive = 0, true, now.Add(-10*time.Minute)
+			return f
+		}, th, Keep, NoPanes},
+		{"nothing runs, forced", func() Facts { f := idle(); f.PaneCount, f.Childless = 0, true; return f }, Thresholds{}, Keep, NoPanes},
+		{"nothing runs, attached", func() Facts { f := idle(); f.PaneCount, f.Childless, f.Attached = 0, true, Yes; return f }, th, Keep, Attached},
 		{"busy", func() Facts { f := idle(); f.BusyWith = "htop"; return f }, th, Keep, Busy},
 		{"idle too short", func() Facts { f := idle(); f.LastActive = now.Add(-10 * time.Minute); return f }, th, Keep, IdleRecent},
 		{"exited long enough", exited, th, Reap, ExitedOld},

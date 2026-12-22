@@ -44,8 +44,9 @@ type Sources struct {
 	ProcRoot string
 	// InfoDir is zellij's session_info directory.
 	InfoDir string
-	// SocketDirs are extra places to look for session sockets, on top of the
-	// directories running servers name on their command lines.
+	// SocketDirs are where zellij lists the sessions from, as far as it can be
+	// worked out. The directories running servers name on their command lines
+	// come after them (listedSocket).
 	SocketDirs []string
 	// UID is the user whose sessions are inspected.
 	UID int
@@ -131,8 +132,10 @@ type Session struct {
 	StartName string
 	// Files are its directory under session_info.
 	Files zellij.Files
-	// Socket is the socket file of a running session ("" if not found).
+	// Socket is the socket file of a running session ("" if not found), and
+	// socket that file as it was when it was looked at (StillTheSame).
 	Socket string
+	socket socketID
 	// Server is its server process (nil if none was found).
 	Server *procfs.Server
 	// ServerMatch says how the server was found: "socket file" (sock_diag)
@@ -249,8 +252,7 @@ func GatherFrom(ctx context.Context, src Sources, rules Rules, listed []zellij.L
 		rules:   rules,
 		table:   table,
 		servers: servers,
-		// The socket directory is whatever running servers use; the configured
-		// candidates cover sessions whose server is gone.
+		// The directory zellij lists from, then whatever running servers use.
 		dirs:   socketDirs(servers, src.SocketDirs),
 		socks:  socks,
 		owners: socketOwners(table, servers),
@@ -325,10 +327,12 @@ func (v snapshot) exited(s *Session) {
 	// command line only keeps the session here, so that match counts after a
 	// rename too: wrong, it keeps one more session, where missing a server
 	// would delete the files of one that still runs.
-	if sock := findSocket(v.dirs, s.ID); sock != "" {
+	// So does one in any directory: its files may be this session's too.
+	for _, sock := range socketsNamed(v.dirs, s.ID) {
 		if srv, _ := findServer(sock, v.servers, v.socks, v.owners, true); srv != nil {
 			s.Socket, s.Server = sock, srv
 			s.Facts.ServerPID = srv.PID
+			break
 		}
 	}
 }
@@ -336,9 +340,10 @@ func (v snapshot) exited(s *Session) {
 // running fills in a session with a server: its socket, its panes and what
 // runs in them, and when they were last used.
 func (v snapshot) running(s *Session) {
-	s.Socket = findSocket(v.dirs, s.ID)
+	s.Socket = listedSocket(v.dirs, v.src.SocketDirs, s.ID)
 	s.Facts.SocketOK = s.Socket != ""
 	if s.Socket != "" {
+		s.socket = socketIDOf(s.Socket)
 		s.Server, s.ServerMatch = findServer(s.Socket, v.servers, v.socks, v.owners, v.byCmdline)
 	}
 	if s.Server != nil {
@@ -349,6 +354,7 @@ func (v snapshot) running(s *Session) {
 		}
 	}
 	s.Facts.PaneCount = len(s.Panes)
+	s.Facts.Childless = s.Server != nil && childless(v.table, s.Server.PID)
 	for _, p := range s.Panes {
 		if p.Busy != "" {
 			s.Facts.BusyWith = p.Busy

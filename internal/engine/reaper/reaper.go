@@ -283,6 +283,8 @@ func (e *Env) survey(ctx context.Context, opts Options) (Report, error) {
 		r.IndexErr = src.LoadIndex()
 	}
 	r.index = *src.Index
+	// Before zellij is asked anything (quiet.go).
+	written := zellij.MetadataTimes(src.InfoDir)
 	// On Linux /proc is read while zellij lists the sessions: listing starts a
 	// zellij process and waits on every server, about half of a pass on its
 	// own. On macOS and Windows a renamed session is matched to its server by
@@ -324,7 +326,7 @@ func (e *Env) survey(ctx context.Context, opts Options) (Report, error) {
 	}
 	now := e.Now()
 	r.quiet = loadQuiet(e.QuietPath)
-	r.quiet.apply(sessions, now)
+	r.quiet.apply(sessions, written, now)
 	r.projects = loadProjects(e.ProjectsPath)
 	r.projects.apply(sessions, now)
 	r.former = loadFormer(e.FormerPath)

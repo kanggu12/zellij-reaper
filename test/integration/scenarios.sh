@@ -1028,6 +1028,116 @@ for s in fix-the-login-bug handbook write-the-docs; do
   $Z delete-session "$s" --force >/dev/null 2>&1
 done
 
+echo "-- a session made anew while a pass runs"
+# The zellij here stands in for someone at another terminal: once the pass has
+# deleted the first of two sessions due, the other one is deleted and made
+# again under its name, with a job in it.
+# shellcheck disable=SC2016 # expanded in the wrapper, not here
+printf '%s\n' '#!/bin/bash' \
+  'zellij "$@" || exit' \
+  'case "$1 $2" in' \
+  '  "delete-session due-one") other=due-two ;;' \
+  '  "delete-session due-two") other=due-one ;;' \
+  '  *) exit 0 ;;' \
+  'esac' \
+  '[ -e /tmp/made-anew ] && exit 0' \
+  'echo "$other" >/tmp/made-anew' \
+  '{ zellij delete-session "$other" --force' \
+  '  timeout 20 zellij attach --create-background "$other"' \
+  '  sleep 1' \
+  '  zellij --session "$other" run -- sleep 88888' \
+  '  for _ in $(seq 50); do pgrep -f "^sleep 88888" && break; sleep 0.1; done' \
+  '} </dev/null >/dev/null 2>&1' \
+  'exit 0' >/usr/local/bin/zellij-anew
+chmod +x /usr/local/bin/zellij-anew
+start due-one && age_ptys due-one '-3 hours'
+start due-two && age_ptys due-two '-3 hours'
+check "both sessions are due" is_code due-one idle-old
+check "both sessions are due" is_code due-two idle-old
+check "a pass succeeds" env ZELLIJ_REAPER_ZELLIJ=/usr/local/bin/zellij-anew $R run --quiet
+anew=$(cat /tmp/made-anew 2>/dev/null)
+check "one was made anew meanwhile" test -n "$anew"
+check "the pass keeps it" still_listed "$anew"
+check "and its job runs on" pgrep -f '^sleep 88888'
+check "the log says why" grep -qE "]   -> kept: $anew :: (running in a pane|its (server|socket|name)) .*since the check" "$LOG"
+$Z delete-session "$anew" --force >/dev/null 2>&1
+
+echo "-- a session whose commands have all ended"
+# zellij keeps an ended command's pane, with no process, until a key is pressed
+# in it: nothing runs in the session, and nothing will. Two passes a wait apart
+# tell it from one that is starting; here the book of quiet sessions is told the
+# first was hours ago. The files of the session are as the first pass left them:
+# zellij writes them anew when a pass asks it for the sessions, which is no use
+# of the session.
+printf 'layout {\n  pane command="true"\n}\n' >/tmp/ended.kdl
+timeout 20 $Z --layout /tmp/ended.kdl attach --create-background all-ended >/dev/null 2>&1
+wait_reachable all-ended
+for _ in $(seq 100); do
+  ended=$(server_pid all-ended)
+  [ -n "$ended" ] && [ -z "$(pgrep -P "$ended")" ] && [ -f "$INFO/$(file_of all-ended)/session-metadata.kdl" ] && break
+  sleep 0.1
+done
+sleep 2
+check "it is not due at first" is_code all-ended no-panes
+# hours_ago makes the book's first quiet pass one of five hours ago.
+QUIET="$HOME/.local/state/zellij-reaper/quiet"
+hours_ago() { awk -F '\t' -v OFS='\t' '$1 == "all-ended" { $3 -= 18000 } { print }' "$QUIET" >/tmp/quiet && cp /tmp/quiet "$QUIET"; }
+check "a pass succeeds" $R run --quiet
+check "it keeps the session, and notes when it saw it" grep -q '^all-ended	' "$QUIET"
+# Someone lists the sessions a while after: that counts as a use.
+hours_ago
+sleep 7
+$Z list-sessions >/dev/null 2>&1
+sleep 2
+check "a pass succeeds" $R run --quiet
+check "a use since then keeps it" still_listed all-ended
+check "and the wait starts over there" sh -c "[ \$((\$(date +%s) - \$(sed -n 's/^all-ended	[0-9]*	//p' '$QUIET'))) -lt 60 ]"
+check "a pass succeeds" $R run --quiet
+hours_ago
+# Past what a pass's own questions may still cause.
+sleep 7
+check "a pass succeeds" $R run --quiet
+# 0.43 writes a session's files every second, so when it was last used cannot
+# be told: it stays.
+case "$($Z --version)" in
+  *' 0.43.'*) check "this zellij cannot tell, and it stays" still_listed all-ended ;;
+  *) check "past the wait it is deleted" gone all-ended ;;
+esac
+$Z delete-session all-ended --force >/dev/null 2>&1
+
+echo "-- only the session zellij lists is judged"
+# A server started with another socket directory, as an older zellij's has, or
+# one started without XDG_RUNTIME_DIR, can have a session of the same name. It
+# is the oldest server here, as one from before an upgrade is, and has been idle
+# for hours; the one zellij lists, which a delete by name would end, runs a job.
+# So the sessions of the scenarios before go first. A zellij that keeps its
+# sessions by id has one index for both.
+if by_id; then
+  echo "  (not on a zellij that keeps its sessions by id)"
+else
+  for p in $(pgrep -f -- '--server /'); do kill -9 "$p"; done
+  sleep 1
+  $Z delete-all-sessions --yes --force >/dev/null 2>&1
+  ZELLIJ_SOCKET_DIR=/tmp/other timeout 20 $Z attach --create-background twin >/dev/null 2>&1
+  other=$(pgrep -f -- "--server /tmp/other/.*/twin\$" | head -1)
+  check "a session of another socket directory runs" test -n "$other"
+  timeout 20 $Z attach --create-background twin >/dev/null 2>&1
+  wait_reachable twin
+  twin=$(pgrep -f -- "--server .*/twin\$" | grep -vx "$other" | head -1)
+  check "and one of its name where zellij lists from" test -n "$twin"
+  $Z --session twin run -- sleep 77777 >/dev/null 2>&1
+  for _ in $(seq 100); do pgrep -f '^sleep 77777' >/dev/null && break; sleep 0.1; done
+  for c in $(pgrep -P "$other") $(pgrep -P "$twin"); do
+    t=$(readlink "/proc/$c/fd/0") && case "$t" in /dev/pts/*) touch -d '-5 hours' "$t" ;; esac
+  done
+  check "the listed one is judged by its own panes" is_code twin busy
+  check "a pass succeeds" $R run --quiet
+  check "and leaves its job running" pgrep -f '^sleep 77777'
+  kill -9 "$other" "$twin"
+  sleep 1
+  $Z delete-session twin --force >/dev/null 2>&1
+fi
+
 if by_id; then
   echo "-- an index that cannot be read"
   # zellij keeps sessions by id and the names in its index. One that cannot be

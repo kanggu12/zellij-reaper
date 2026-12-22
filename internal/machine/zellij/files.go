@@ -583,6 +583,20 @@ func SessionDirs(infoDir string) []string {
 	return names
 }
 
+// MetadataTimes is when zellij last wrote each session's metadata file, by the
+// folder under session_info: it does so at once when a client comes or goes.
+// The saved layout follows up to a save interval later (60 seconds, measured on
+// 0.44.3 and 0.45.1), whatever made it, and is left out.
+func MetadataTimes(infoDir string) map[string]time.Time {
+	out := map[string]time.Time{}
+	for _, d := range SessionDirs(infoDir) {
+		if info, err := os.Stat(filepath.Join(infoDir, d, "session-metadata.kdl")); err == nil {
+			out[d] = info.ModTime()
+		}
+	}
+	return out
+}
+
 // ErrRenameUnreachable is a rename refused on Windows. zellij there talks
 // through a named pipe called after the session's first name, and a rename
 // moves only the file that lists the session: measured on 0.45.1, every

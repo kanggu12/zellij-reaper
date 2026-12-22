@@ -110,7 +110,9 @@ func Run(ctx context.Context, e *Env, opts Options) (Report, error) {
 			r.quiet.forget(o.Session)
 		}
 	}
-	if err := r.quiet.save(); err != nil {
+	// After the last thing zellij is asked, for the next pass to know the
+	// writes this one caused.
+	if err := r.quiet.save(e.Now()); err != nil {
 		e.Log.Printf("could not write %s: %v", e.QuietPath, err)
 	}
 	// So is the book of agents' projects: what a dry run saw counts too.
@@ -245,6 +247,12 @@ func (e *Env) name(ctx context.Context, r *Report, o *Outcome, dry, full bool, t
 			return
 		}
 	}
+	// A session made under this name since then is someone's own.
+	if ok, why := e.Sources.StillTheSame(s); !ok {
+		o.KeptName = why
+		e.Log.Printf("  -> kept name: %s :: %s", s.Name(), why)
+		return
+	}
 	e.rename(ctx, r.former, o, desired, target, taken)
 }
 
@@ -291,7 +299,12 @@ func (e *Env) stillDue(ctx context.Context, s inspect.Session) (bool, string) {
 			}
 		}
 	}
-	return e.noClientNow(ctx, s.Name())
+	if ok, why := e.noClientNow(ctx, s.Name()); !ok {
+		return false, why
+	}
+	// Last, as it takes no time: the panes looked at are the old server's, and
+	// the clients asked for the ones of whatever has the name now.
+	return e.Sources.StillTheSame(s)
 }
 
 // RunningAgain reports whether zellij lists name as running: an exited session
@@ -386,6 +399,11 @@ func namesPass(ctx context.Context, e *Env, opts Options, began time.Time) (Repo
 	// write is said with its renames, as every failure of this pass is.
 	if err := r.projects.save(); err != nil {
 		e.Log.Printf("could not write %s: %v", e.ProjectsPath, err)
+	}
+	// So is when it asked zellij: the full pass would take the writes this one
+	// caused for a client's.
+	if err := r.quiet.save(e.Now()); err != nil {
+		e.Log.Printf("could not write %s: %v", e.QuietPath, err)
 	}
 	// So are the names it saw, and those zellij refused.
 	if err := r.former.save(); err != nil {

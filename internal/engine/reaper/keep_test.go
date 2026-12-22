@@ -171,6 +171,48 @@ func TestAJobStartedBeforeTheDeleteKeepsTheSession(t *testing.T) {
 	}
 }
 
+func TestASessionMadeAnewUnderTheNameIsKept(t *testing.T) {
+	// gone goes first. Meanwhile someone deletes idle-old and makes another
+	// session of that name: its server has another pid, and the old one's
+	// panes are gone, so nothing looks busy.
+	w := newWorld(t)
+	w.zj.listed = append([]zellij.Listed{w.zj.listed[3]}, w.zj.listed[:3]...)
+	w.zj.onDelete = func(name string) {
+		if name == "gone" {
+			w.fp.Remove(101)
+			w.fp.Remove(100)
+			w.fp.Add(testutil.Proc{PID: 900, PPID: 1, Comm: "zellij", Argv: []string{"zellij", "--server", "idle-old"}, Started: time.Hour})
+			w.fp.Add(testutil.Proc{PID: 901, PPID: 900, Comm: "make", Argv: []string{"make"}})
+		}
+	}
+	if _, err := reaper.Run(t.Context(), w.env, reaper.Options{}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(w.zj.deleted, ",") != "gone" {
+		t.Errorf("deleted %v", w.zj.deleted)
+	}
+	if !strings.Contains(w.log(t), "  -> kept: idle-old :: its server is gone since the check\n") {
+		t.Errorf("log:\n%s", w.log(t))
+	}
+}
+
+func TestASessionMadeAnewUnderTheNameIsNotRenamed(t *testing.T) {
+	w := newWorld(t)
+	w.env.Config.AutoRename = true
+	w.zj.onDelete = func(name string) {
+		if name == "idle-old" {
+			w.fp.Remove(200)
+		}
+	}
+	r, err := reaper.Run(t.Context(), w.env, reaper.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, renamed := r.Counts(); renamed != 0 || !strings.Contains(w.log(t), "  -> kept name: busy :: its server is gone since the check\n") {
+		t.Errorf("renamed %d, log:\n%s", renamed, w.log(t))
+	}
+}
+
 func TestAPassPastItsTimeLeavesTheRestAndEndsAsPassesDo(t *testing.T) {
 	w := newWorld(t)
 	// A budget already spent: the pass comes to no session.

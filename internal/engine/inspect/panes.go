@@ -59,6 +59,20 @@ func panes(t *procfs.Table, server int, shells map[string]bool) []Pane {
 	return out
 }
 
+// childless reports whether a server has no child process at all. Every pane's
+// program is the server's child, so nothing runs in any pane then: the session
+// is starting or stopping, or its panes hold commands that ended, or never ran,
+// and wait for Enter. A child that is no pane (isHelper) makes it false: it was
+// told from a pane by signs, and a session is not given up on those.
+func childless(t *procfs.Table, server int) bool {
+	for _, p := range t.Children(server) {
+		if !p.IsZombie() {
+			return false
+		}
+	}
+	return true
+}
+
 // consoleHosts are the programs Windows runs behind every pseudoconsole: one
 // per pane, and none of them a program the pane runs.
 var consoleHosts = map[string]bool{"conhost": true, "openconsole": true}

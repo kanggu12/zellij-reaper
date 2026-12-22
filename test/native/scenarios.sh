@@ -32,6 +32,8 @@ gone() { ! listed "$1"; }
 # A pass's verdict on one session, from plan --json.
 verdict() { "$R" plan --json | tr -d '\r' | awk -v n="\"$1\"" '$1 == "\"name\":" && $2 == n "," { on = 1 } on && $1 == "\"code\":" { gsub(/[",]/, "", $2); print $2; exit }'; }
 is() { [ "$(verdict "$1")" = "$2" ]; }
+# The last pass in the log decided on a session and kept it.
+kept() { "$R" logs -n 40 | tr -d '\r' | awk -v n="$1" '/=== reaper start/ { seen = 0 } index($0, " " n " [RUNNING]") && / SKIP / { seen = 1 } END { exit !seen }'; }
 # A pass answers and has data for every session it lists.
 has_data() {
   local out
@@ -157,19 +159,25 @@ check "the idle session is reaped" gone idle-one
 step "an idle session waits out idle_after"
 # Without --force: the first pass finds it too fresh, one past the wait reaps
 # it. On Windows, where no terminal can be read, idle time counts from that
-# first pass, since zellij rewrites its session files every minute.
+# first pass. zellij writes a session's files anew whenever it is asked for the
+# list or for clients, as the pass in between asks: that is no use of the
+# session, and the wait runs on. So the log says here what a pass did, not
+# another question to zellij.
 tmo 30 "$Z" attach --create-background idle-two >/dev/null 2>&1
 sleep 3
 show "$R" run
-check "a fresh idle session stays" listed idle-two
+check "a fresh idle session stays" kept idle-two
 if $windows; then
   info="$(cygpath "$LOCALAPPDATA")/Zellij/cache/contract_version_1/session_info"
 else
   info="$HOME/Library/Caches/org.Zellij-Contributors.Zellij/contract_version_1/session_info"
 fi
-sleep 65
-# How old zellij's files for an idle session are after a minute: a heartbeat
-# keeps them young.
+sleep 35
+show "$R" run
+check "a pass in between leaves it" kept idle-two
+sleep 35
+# How old zellij's files for the idle session are now: as old as the pass in
+# between, which asked for it.
 show perl -e 'printf "idle-two session files: %ds old\n", time - (stat shift)[9]' "$info/idle-two/session-metadata.kdl"
 show "$R" run
 check "past idle_after it is reaped" gone idle-two

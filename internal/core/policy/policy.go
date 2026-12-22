@@ -52,7 +52,8 @@ const (
 	Attached Code = "attached"
 	// AttachUnknown: whether a client is attached cannot be told.
 	AttachUnknown Code = "attach-unknown"
-	// NoPanes: the server has no pane processes (starting or stopping).
+	// NoPanes: the server has no pane processes (starting or stopping, or its
+	// panes hold commands that ended, and not for idle_after yet).
 	NoPanes Code = "no-panes"
 	// Busy: a pane runs something other than an idle shell prompt.
 	Busy Code = "busy"
@@ -110,6 +111,9 @@ type Facts struct {
 	// running in the first busy pane, or empty when every pane is at a prompt.
 	PaneCount int
 	BusyWith  string
+	// Childless is true when the server has no child process at all, so
+	// nothing runs in any pane.
+	Childless bool
 }
 
 // Thresholds are the two waits before reaping. Zero means no wait.
@@ -237,7 +241,12 @@ func Decide(f Facts, th Thresholds, now time.Time) Verdict {
 	}
 	pass("no client attached", "")
 
-	if f.PaneCount == 0 {
+	// With nothing in its panes a session is starting or stopping, which
+	// takes seconds, or its panes hold commands that ended: zellij keeps such
+	// a pane, with no process, until someone presses a key in it. Nothing
+	// having run for the whole wait tells the two apart, and such a session
+	// is as idle as one of shells at a prompt.
+	if f.PaneCount == 0 && (!f.Childless || th.Idle <= 0 || age < th.Idle) {
 		return keep("panes", NoPanes, "")
 	}
 	if f.BusyWith != "" {

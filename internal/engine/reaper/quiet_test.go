@@ -34,7 +34,7 @@ func TestAnIdleSessionWithoutATerminalGoesAfterItsWait(t *testing.T) {
 		t.Fatal("reaped at the first pass that found it quiet")
 	}
 	book, err := os.ReadFile(w.env.QuietPath)
-	if err != nil || !strings.HasPrefix(string(book), "idle-old\t100\t") {
+	if err != nil || !strings.Contains(string(book), "\nidle-old\t100\t") {
 		t.Fatalf("book %q, %v", book, err)
 	}
 	// Plan reads the book and leaves it alone.
@@ -87,6 +87,61 @@ func TestAClientBetweenTwoPassesStartsTheWaitOver(t *testing.T) {
 	}
 	if strings.Contains(strings.Join(w.zj.deleted, ","), "idle-old") {
 		t.Errorf("reaped ten minutes after a client left:\n%s", w.log(t))
+	}
+}
+
+func TestThePassesOwnQuestionsAreNoUse(t *testing.T) {
+	// Asked for the list or for clients, zellij writes every session's metadata
+	// anew, a second later, and saves its layout with the next save: at each
+	// hourly pass, and at each names pass. The wait must run on, or a session
+	// without a terminal never goes.
+	w := newWorld(t)
+	if err := os.Remove(filepath.Join(w.env.Sources.ProcRoot, "101", "fd", "0")); err != nil {
+		t.Fatal(err)
+	}
+	w.env.QuietPath = filepath.Join(t.TempDir(), "quiet")
+	w.env.Config.IdleAfter = 3 * time.Hour
+	w.env.Config.AutoRename = true
+	start := time.Now()
+	run := func(at time.Time, namesOnly bool) bool {
+		t.Helper()
+		w.env.Now = func() time.Time { return at }
+		if _, err := reaper.Run(t.Context(), w.env, reaper.Options{NamesOnly: namesOnly}); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(strings.Join(w.zj.deleted, ","), "idle-old") {
+			return true
+		}
+		dir := filepath.Join(w.env.Sources.InfoDir, "idle-old")
+		if err := touchAll(dir, at.Add(time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		layout := filepath.Join(dir, "session-layout.kdl")
+		if err := os.WriteFile(layout, []byte("layout {\n}\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(layout, at.Add(time.Minute), at.Add(time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		return false
+	}
+	for _, m := range []int{0, 5, 60, 65, 120, 175} {
+		if run(start.Add(time.Duration(m)*time.Minute), m%60 != 0) {
+			t.Fatalf("reaped after %d of 180 minutes", m)
+		}
+	}
+	// Someone came by at 178 minutes, and no pass saw it: the wait starts over
+	// there, and the passes after it do not bring the old start back.
+	if err := touchAll(filepath.Join(w.env.Sources.InfoDir, "idle-old"), start.Add(178*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range []int{180, 240, 300} {
+		if run(start.Add(time.Duration(m)*time.Minute), false) {
+			t.Fatalf("reaped %d minutes after someone used it", m-178)
+		}
+	}
+	if !run(start.Add(360*time.Minute), false) {
+		t.Errorf("not reaped 182 minutes after its last use:\n%s", w.log(t))
 	}
 }
 

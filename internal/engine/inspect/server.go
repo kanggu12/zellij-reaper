@@ -4,42 +4,108 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sync"
 
 	"github.com/kanggu12/zellij-reaper/internal/machine/procfs"
 	"github.com/kanggu12/zellij-reaper/internal/machine/zellij"
 )
 
-// socketDirs collects the directories servers keep their sockets in, plus the
-// configured candidates, without repeats, in a stable order.
-func socketDirs(servers []procfs.Server, extra []string) []string {
+// socketDirs collects the directories sockets can be in, without repeats, in a
+// stable order: listed, the ones zellij lists the sessions from, then those the
+// servers running now keep theirs in.
+func socketDirs(servers []procfs.Server, listed []string) []string {
 	seen := map[string]bool{}
 	var dirs []string
 	add := func(d string) {
-		if d != "" && !seen[d] {
+		if d == "" {
+			return
+		}
+		if d = filepath.Clean(d); !seen[d] {
 			seen[d] = true
 			dirs = append(dirs, d)
 		}
 	}
+	for _, d := range listed {
+		add(d)
+	}
 	for _, s := range servers {
 		add(filepath.Dir(s.Socket))
-	}
-	for _, d := range extra {
-		add(d)
 	}
 	return dirs
 }
 
-// findSocket returns the socket file for name in the first directory that has
-// one.
-func findSocket(dirs []string, name string) string {
+// socketsNamed returns the socket files called name, in the directories' order.
+func socketsNamed(dirs []string, name string) []string {
+	var out []string
 	for _, d := range dirs {
 		p := filepath.Join(d, name)
 		if info, err := os.Lstat(p); err == nil && zellij.IsSocket(info.Mode()) {
-			return p
+			out = append(out, p)
 		}
 	}
+	return out
+}
+
+// listedSocket is the socket file of the session zellij lists under a name.
+// Servers can keep sockets in more than one directory: ones an older zellij
+// started, whose directory has another name, or ones started without
+// XDG_RUNTIME_DIR. Two of them can each have a session of one name, and only
+// the one in the directory zellij lists from is the session listed, which a
+// delete by name would end: judged by the other's panes, a session at work
+// would look idle. With none in that directory, one elsewhere is taken, since
+// where zellij looks may have been worked out wrong; of several, none can be
+// told to be it, and "" keeps the session.
+func listedSocket(dirs, listed []string, name string) string {
+	found := socketsNamed(dirs, name)
+	if len(found) == 0 {
+		return ""
+	}
+	inListed := slices.ContainsFunc(listed, func(d string) bool { return d != "" && filepath.Clean(d) == filepath.Dir(found[0]) })
+	if inListed || len(found) == 1 {
+		return found[0]
+	}
 	return ""
+}
+
+// socketID is a socket file as the file system knows it: a rename of another
+// session puts another file under the same name.
+type socketID struct {
+	ino, dev uint32
+	ok       bool
+}
+
+func socketIDOf(path string) (id socketID) {
+	id.ino, id.dev, id.ok = procfs.FileID(path)
+	return id
+}
+
+// StillTheSame reports whether zellij would find, under a running session's
+// name, the session a survey saw. zellij deletes and renames by name, and a
+// survey is seconds old by then: someone may have deleted the session and made
+// a new one, or renamed it and given its name to another. why says what
+// changed, for the log. Anything that cannot be read again counts as a change.
+func (src Sources) StillTheSame(s Session) (same bool, why string) {
+	// Since zellij 0.46 a name leads to an id, and the id to the socket.
+	x, err := zellij.ReadIndex(src.InfoDir)
+	if err != nil {
+		return false, "could not read the session index again: " + err.Error()
+	}
+	if x.ID(s.Name()) != s.ID {
+		return false, "its name is another session's since the check"
+	}
+	if s.Socket == "" || s.Server == nil {
+		return false, "its server is not known"
+	}
+	// The same file, and still the one zellij finds first.
+	if socketIDOf(s.Socket) != s.socket || listedSocket(socketDirs(nil, append(slices.Clone(src.SocketDirs), filepath.Dir(s.Socket))), src.SocketDirs, s.ID) != s.Socket {
+		return false, "its socket is another one since the check"
+	}
+	// The same server: a socket file made anew can get the old one's number.
+	if mark, ok := procfs.StartMark(src.ProcRoot, s.Server.PID); !ok || mark != s.ServerStart {
+		return false, "its server is gone since the check"
+	}
+	return true, ""
 }
 
 // socketOwners maps each socket inode held by a server to that server's PID.

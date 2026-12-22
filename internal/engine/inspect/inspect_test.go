@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
@@ -600,5 +601,111 @@ func TestASessionKeptByIDIsFoundByItsID(t *testing.T) {
 	}
 	if h := out[2]; h.Server == nil || h.Server.PID != 300 {
 		t.Errorf("an exited session with a live server: %+v", h)
+	}
+}
+
+func TestASessionIsJudgedByTheServerZellijListsIt(t *testing.T) {
+	// Two servers in two socket directories, each with a session "work": the
+	// lower pid is an older zellij's, idle for hours, and the one zellij
+	// lists runs a job. A delete by name would end the one with the job.
+	m := newMachine(t)
+	old := &machine{proc: m.proc, sockDir: testutil.SocketDir(t), info: m.info, ttys: m.ttys}
+	old.server(t, "work", "work", 100, testutil.Metadata(0, "x"), "")
+	old.pane(t, 101, 100, "bash", []string{"-bash"}, now.Add(-5*time.Hour))
+	m.server(t, "work", "work", 200, testutil.Metadata(0, "x"), "")
+	m.pane(t, 201, 200, "sleep", []string{"sleep", "99"}, now.Add(-5*time.Hour))
+	m.socks = append(m.socks, old.socks...)
+	for _, withSocks := range []bool{true, false} {
+		if s := m.gather(t, withSocks, running("work"))[0]; s.Server == nil || s.Server.PID != 200 || s.Facts.BusyWith != "sleep 99" {
+			t.Errorf("socket table %v: judged by %+v, busy with %q", withSocks, s.Server, s.Facts.BusyWith)
+		}
+	}
+	// Where zellij lists from is not known, or holds no such session: one
+	// elsewhere is taken alone, and of two none is.
+	src := inspect.Sources{ProcRoot: m.proc.Root, InfoDir: m.info, SocketDirs: []string{t.TempDir()}, UID: osUID(), Clients: m.clients,
+		Sockets: func() ([]procfs.UnixSocket, error) { return m.socks, nil }}
+	gather := func(l zellij.Listed) inspect.Session {
+		t.Helper()
+		out, err := inspect.Gather(t.Context(), src, inspect.Rules{}, []zellij.Listed{l})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out[0]
+	}
+	if s := gather(running("work")); s.Server != nil || s.Facts.SocketOK {
+		t.Errorf("two elsewhere: judged by %+v", s.Server)
+	}
+	// Listed as exited, any server of that name keeps it.
+	if s := gather(zellij.Listed{Name: "work", Exited: true}); s.Facts.ServerPID == 0 {
+		t.Error("exited, with two servers of its name: no server found")
+	}
+	old.server(t, "solo", "solo", 300, testutil.Metadata(0, "x"), "")
+	m.socks = append(m.socks, old.socks[len(old.socks)-1])
+	if s := gather(running("solo")); s.Server == nil || s.Server.PID != 300 {
+		t.Errorf("one elsewhere: judged by %+v", s.Server)
+	}
+}
+
+func TestAServerWithNothingUnderItIsChildless(t *testing.T) {
+	m := newMachine(t)
+	// Every command ended; one of them waits to be collected.
+	m.server(t, "ended", "ended", 100, testutil.Metadata(0, "x"), "")
+	m.proc.Add(testutil.Proc{PID: 101, PPID: 100, Comm: "make", State: "Z"})
+	// A child told from a pane by signs alone: not enough to say nothing runs.
+	m.server(t, "helper", "helper", 200, testutil.Metadata(0, "x"), "")
+	m.proc.Add(testutil.Proc{PID: 201, PPID: 200, Comm: "sync", Argv: []string{"sync"}, Stdin: "/dev/null"})
+	m.server(t, "shell", "shell", 300, testutil.Metadata(0, "x"), "")
+	m.pane(t, 301, 300, "bash", []string{"-bash"}, now)
+	want := map[string]bool{"ended": true, "helper": false, "shell": false, "missing": false}
+	for _, s := range m.gather(t, true, running("ended"), running("helper"), running("shell"), running("missing")) {
+		if s.Facts.Childless != want[s.Name()] {
+			t.Errorf("%s: childless %v, panes %d", s.Name(), s.Facts.Childless, s.Facts.PaneCount)
+		}
+	}
+}
+
+func TestStillTheSame(t *testing.T) {
+	// survey is a machine with one session, as a survey saw it.
+	survey := func(t *testing.T) (*machine, inspect.Sources, inspect.Session) {
+		m := newMachine(t)
+		m.server(t, "work", "work", 100, testutil.Metadata(0, "x"), "")
+		m.pane(t, 101, 100, "bash", []string{"-bash"}, now)
+		src := inspect.Sources{ProcRoot: m.proc.Root, InfoDir: m.info, SocketDirs: []string{m.sockDir}}
+		return m, src, m.gather(t, true, running("work"))[0]
+	}
+	for _, c := range []struct {
+		what   string
+		change func(t *testing.T, m *machine, src *inspect.Sources)
+		same   bool
+	}{
+		{"nothing changed", func(*testing.T, *machine, *inspect.Sources) {}, true},
+		{"its server is gone", func(_ *testing.T, m *machine, _ *inspect.Sources) { m.proc.Remove(100) }, false},
+		{"another process has its server's pid", func(_ *testing.T, m *machine, _ *inspect.Sources) {
+			m.proc.Remove(100)
+			m.proc.Add(testutil.Proc{PID: 100, PPID: 1, Comm: "zellij", Argv: []string{"zellij", "--server", "x"}, Started: time.Hour})
+		}, false},
+		{"its socket is gone", func(t *testing.T, m *machine, _ *inspect.Sources) {
+			if err := os.Remove(filepath.Join(m.sockDir, "work")); err != nil {
+				t.Fatal(err)
+			}
+		}, false},
+		{"it was renamed, and another made under its name", func(t *testing.T, m *machine, _ *inspect.Sources) {
+			if err := os.Rename(filepath.Join(m.sockDir, "work"), filepath.Join(m.sockDir, "moved")); err != nil {
+				t.Fatal(err)
+			}
+			testutil.Socket(t, m.sockDir, "work")
+		}, false},
+		{"one of its name came up where zellij lists from", func(t *testing.T, _ *machine, src *inspect.Sources) {
+			src.SocketDirs = []string{testutil.SocketDir(t)}
+			testutil.Socket(t, src.SocketDirs[0], "work")
+		}, false},
+	} {
+		t.Run(c.what, func(t *testing.T) {
+			m, src, s := survey(t)
+			c.change(t, m, &src)
+			if same, why := src.StillTheSame(s); same != c.same || same == (why != "") {
+				t.Errorf("same %v (%s), want %v", same, why, c.same)
+			}
+		})
 	}
 }
