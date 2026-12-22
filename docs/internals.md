@@ -80,10 +80,15 @@ attach check that failed, no pane processes. The rules delete only when every ch
 
 ### Last use
 
-The time of last use is the newest read or write time of the panes' terminals, which the kernel moves on input and output
-only. zellij's session files are a poor clock for a running session: zellij rewrites `session-metadata.kdl` about
-once a minute whatever happens, which once made every session look used "0h" ago. They are the clock for exited
-sessions, whose files stop changing when the server ends.
+The time of last use is the newest read or write time of the panes' terminals, which the kernel moves on input and
+output only. zellij's session files are a poor clock for a running session: zellij 0.43 rewrites `session-metadata.kdl`
+every second, and later releases whenever a client comes or goes or zellij is asked for its sessions, which every pass
+does, so every session once looked used "0h" ago. They are the clock for exited sessions, whose files stop changing when
+the server ends. Where a running session has no terminal to read (`reaper/quiet.go`: every session on Windows, and one
+whose commands have all ended), a pass writes down when it first found it quiet and when it was done asking zellij, and
+reads the time of `session-metadata.kdl` before it asks anything: a write no later than five seconds after the last pass
+was done is that pass's, and any later one is a use, which starts the wait over. The saved layout does not count: zellij
+saves it up to a minute after a pass asked.
 
 ### Attached clients
 
@@ -134,10 +139,14 @@ shell scripts did, loses every renamed session: six months of the author's shell
 The socket file's inode follows the rename. sock_diag (what `ss -x` reads) reports for each listening socket the inode
 of its file (`UNIX_DIAG_VFS`), and `/proc/<pid>/fd` shows which process holds the socket. `internal/machine/procfs` asks
 the kernel over netlink, so `ss` is not needed. The device number in `UNIX_DIAG_VFS` uses the kernel's own encoding
-(`major << 20 | minor`), not the one `stat(2)` returns. Without `unix_diag` the command line is the fallback, and only
-while no session has been renamed: a rename moves the socket file and leaves the command line, so after one, the name
-on a server's command line can be the file another session moved there. A command line naming no socket file, or a
-socket file no command line names, turns the fallback off, and the running sessions are kept as `no-server`.
+(`major << 20 | minor`), not the one `stat(2)` returns. On btrfs it is another number altogether: `stat` gives each
+subvolume one of its own, and `UNIX_DIAG_VFS` the file system's, so there the device is read from the file's mount
+(`procfs.FileID`: `statx`'s mount id, then `/proc/self/mountinfo`). Taken from `stat`, no renamed session had a server
+on btrfs, and `recover --aggressive` took every server for an orphan. Without `unix_diag` the command line is the
+fallback, and only while no session has been renamed: a rename moves the socket file and leaves the command line, so
+after one, the name on a server's command line can be the file another session moved there. A command line naming no
+socket file, or a socket file no command line names, turns the fallback off, and the running sessions are kept as
+`no-server`.
 
 The same matching lets `recover` tell a real orphan (a server whose socket file is gone) from a renamed session. The
 shell version's `recover --aggressive` took every server whose first name had no file for an orphan, which includes
@@ -162,8 +171,10 @@ input is left out.
 
 zellij 0.44 moved its socket and data directories from a version-named one (`0.43.1`) to `contract_version_1`. The
 version from `zellij --version` picks the directory, taking the highest `contract_version_N` present for later
-releases. Running servers name their socket on their command line, so the socket directory is taken from them
-whenever one runs.
+releases. Servers of the version before go on running in the other socket directory after an upgrade, and so does one
+started without `XDG_RUNTIME_DIR`, and each can have a session of a name the listed ones have too. A delete goes by
+name, to the session zellij lists, so a session is judged by the socket in the directory zellij lists from
+(`inspect.listedSocket`); the directories running servers name on their command lines are looked in after it.
 
 ### Names
 
@@ -237,18 +248,22 @@ worktree as the repository it was made from, a bare repository's too (git gives 
 file, and a submodule's none), and the home directory, also through a link, as no project; every folder a walk passes
 keeps its answer for the rest of the survey, so the files of one folder cost one walk.
 
-An agent started in a folder of projects (`workspaceOf`: the home, a folder named for holding them, `holderFolders`,
+An agent started in a folder of projects (`workspaceOf`: the home, a folder named for holding them, `repo.IsHolder`,
 or one with a repository in it or a level further down, `repo.Finder.IsWorkspace`) works outside any repository in a
 project folder: each path a command runs in or names stands for the first folder on the way down from there that is
 not a folder of projects itself (`workFolder`), and these are counted as repositories are (`pick`), so every folder of
 a project, however deep, stands for it. A path names its folder when it is one (`repo.Finder.IsDir`), else the one it
-is in. A hidden folder, one whose name begins with `_` and one named for what it holds (`partFolders`: `notes`,
-`output`...) met on the way are the folder of projects' own, and name nothing, and an agent started in a folder of its
-own has no such folders: they are its parts. `IsWorkspace` reads at most 64 folders of one and 16 of each of 16 a level
-down, and follows no link, which may lead to a network mount that hangs. A home reached through a link has two
-spellings, and a named path is tried under both (`below`). A project folder is called by its name, after the folder
-holding it too three levels or more down (`folderName`): its sighting carries that name, and the book keeps it with
-the project.
+is in. A hidden folder, one whose name begins with `_` and one named for what it holds (`repo.IsPart`: `notes`,
+`output`, `6-backup`...) met on the way are the folder of projects' own, and name nothing, as a toolchain's folder in
+the home does (`IsHomeOwn`: `~/go`), and an agent started in a folder of its own has no such folders: they are its
+parts. A folder that does not exist names nothing either: a command line can spell one on another machine (`ssh`), in a
+container or with a variable in it (`$d/notes.md`). `IsWorkspace` reads at most 64 folders of one, by name, and 1,024 a
+level down in all, and leaves out the parts, so a clone in a project's `vendor` or `_scratch` does not make it a folder
+of projects. It follows no link and enters no mount from elsewhere (`awayMounts`, told by the kernel's list of mounts),
+since either may lead to a server that hangs. A home reached through a link has two spellings, and a named path is
+tried under both (`below`). A project folder is called by its name, after the folder holding it too three levels or
+more down (`folderName`), unless the two together are too long (`rename.Suggest`): its sighting carries that name, and
+the book keeps it with the project.
 
 A pass keeps a book of what it settled on (`reaper/projects.go`, the `projects` state file), keyed by the server's pid
 and start and the name or id it started under, which a rename does not change: the place of the newest command, a
@@ -317,7 +332,10 @@ within 30 seconds (one for a names pass; five for an action by hand, in the dash
 `keep-name`, and for the other commands) leaves the work to the one that holds it. A pass gathers every fact first and
 then acts one session at a time, and each delete can take a moment, so it asks again just before each delete and, with
 `auto_rename_attached = false`, each rename. The dashboard asks too before a delete by hand. Someone who attached in
-between keeps the session.
+between keeps the session. Last, before a delete or a rename by a pass, it looks whether the name still leads to the
+session it judged (`inspect.Sources.StillTheSame`): the same id in zellij's index, the same socket file, and the same
+server by pid and start. A session deleted meanwhile and made again under its name would otherwise go with the job in
+it, since the old server's panes are gone and show nothing.
 
 ### The dashboard
 

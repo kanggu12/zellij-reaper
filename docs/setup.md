@@ -27,7 +27,7 @@
 | Install script | `curl`, `tar`, and `sha256sum` or `shasum`; on Windows, PowerShell 5.1 or later | |
 | Demo sandbox | Docker | |
 
-The binary is 7.5 MB and needs no other library. A pass takes about 26 ms and 12 MB with 13 sessions and 113 ms and
+The binary is about 8 MB and needs no other library. A pass takes about 26 ms and 12 MB with 13 sessions and 113 ms and
 13 MB with 100 ([measured](internals.md#how-fast-a-pass-is)), and nothing stays running between passes. The
 dashboard, while it is open, uses about 16 MB and reads the sessions every five seconds.
 
@@ -391,14 +391,17 @@ The name comes from the first of these that says something:
    works in the project folder they are in, counted as a repository is. A folder of projects is your home directory, a
    folder named for holding them (`src`, `projects`, `Documents` and the like), or one with a repository in it or a
    level further down. Going down from the agent's folder, the first folder that is not one is the project, and every
-   folder in it stands for it, as every folder of a repository does. A hidden folder, one whose name begins with `_`
-   and one named for what it holds (`notes`, `output`, `docs`, `scripts` and the like) met on the way are the folder of
-   projects' own, so work there names nothing, and so does work in a folder of projects itself. An agent started in a
-   folder of its own, such as a thesis kept out of git, works on all of it, and its folders name nothing. A project
-   folder is called by its name; three levels or more below the agent's folder, after the folder holding it too, as
-   `acme-browser`, unless that one is named for holding projects or the name has no English word. The agent's own
-   title is the topic its conversation began with, which the work moves on from. When the agent ends, the rules below
-   name the session again.
+   folder in it stands for it, as every folder of a repository does. A hidden folder, one whose name begins with `_` and
+   one named for what it holds (`notes`, `output`, `docs`, `scripts` and the like, a number before it or not, as in
+   `6-backup`) met on the way are the folder of projects' own, so work there names nothing, and so does work in a folder
+   of projects itself, in one a toolchain keeps in your home (`~/go`, `~/Library`) and on a path that does not exist
+   here, such as one on a server a command reaches with `ssh`. A clone in such a part of a project (`vendor`,
+   `_scratch`) does not make the project a folder of projects, and neither does one behind a link or on a network drive
+   mounted in it. An agent started in a folder of its own, such as a thesis kept out of git, works on all of it, and its
+   folders name nothing. A project folder is called by its name; three levels or more below the agent's folder, after
+   the folder holding it too, as `acme-browser`, unless that one is named for holding projects, the two together are too
+   long, or the name has no English word. The agent's own title is the topic its conversation began with, which the work
+   moves on from. When the agent ends, the rules below name the session again.
 2. **A pane's title**, the focused pane first, then the other panes still running. With nobody attached zellij marks no
    tab active, so that is the first tab's focused pane.
 3. **The directory and the program**, when the titles only name a program (`Claude Code`, `nvim`) or say nothing:
@@ -551,10 +554,12 @@ as anywhere, with these differences:
   cannot be reached: every command for the new name waits forever (measured on 0.45.1). zellij-reaper renames nothing,
   and `r` and `doctor` say why. Do not rename sessions by hand there either: a session renamed that way can no longer
   be attached to or deleted, and zellij-reaper keeps it. The prompt hook is of no use for the same reason.
-- **Idle time** counts from the later of two times: the first pass that found the session quiet (no client
-  attached, every pane at a prompt), and the last time a client left it, which zellij's session files record. A
-  Windows console has no terminal file to read, and the session files do not change when a pane prints, so a job a
-  pass saw running starts the wait over only from that pass. A session can go up to one `interval` after its wait.
+- **Idle time** counts from the later of two times: the first pass that found the session quiet (no client attached,
+  every pane at a prompt), and the last time a client left it, which zellij's session files record. They change too when
+  zellij is asked about its sessions: the passes know their own questions, but `zellij list-sessions`, `plan` or an open
+  dashboard start the wait over. A Windows console has no terminal file to read, and the session files do not change
+  when a pane prints, so a job a pass saw running starts the wait over only from that pass. A session can go up to one
+  `interval` after its wait.
 - **The timer** is a scheduled task that runs while you are logged in, which is when your sessions run too.
 - **`resize`** does nothing: Windows has no `SIGWINCH`, and a console passes a new size on by itself.
 

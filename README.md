@@ -45,7 +45,7 @@ Linux or WSL 2 ([with systemd on](docs/setup.md#wsl-2)), with zellij 0.43 to 0.4
 ```sh
 # 1. Install v0.18.0. In a terminal it opens the setup screen, then starts the timers.
 curl -fsSL https://github.com/kanggu12/zellij-reaper/releases/download/v0.18.0/zellij-reaper-0.18.0-linux-installer.sh | sh
-export PATH="$HOME/.local/bin:$PATH"   # this shell; the installer says if your startup file needs it
+export PATH="$HOME/.local/bin:$PATH"   # this shell; the installer says if your PATH lacks it
 
 # 2. See what the next pass would do. It changes nothing.
 zellij-reaper plan

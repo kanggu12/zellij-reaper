@@ -38,29 +38,30 @@ its wait over:
    asked there, except one renamed by hand on Windows, which zellij cannot reach.
 6. **Decides every session** with the checks below, all from that one snapshot.
 7. **Goes through the sessions one at a time** and logs each one's line. Just before it deletes a session, it looks
-   again: at a running session's clients, and at its panes for a job started since; at whether an exited one is still
-   listed as exited; and at the protected list. Anything that changed keeps the session, logged as
+   again: at a running session's clients, at its panes for a job started since, and at its socket and its server, which
+   are others when someone deleted the session meanwhile and made a new one under its name; at whether an exited one is
+   still listed as exited; and at the protected list. Anything that changed keeps the session, logged as
    `-> kept: NAME :: reason`. Otherwise it runs `zellij delete-session NAME --force` for a running session, and
    `zellij delete-session NAME` for an exited one, which zellij refuses if someone brought it back meanwhile. A pass
    starts no delete after 40 seconds, its wait for the lock included, and leaves the rest to the next; every call it
    makes to zellij ends by 50 seconds, so it ends before the minute systemd and the Task Scheduler give it.
 8. **Renames a session it kept** when `auto_rename` is on, its name is not one someone chose, and its panes, or the
    project its coding agent works in, point to another name. With `auto_rename_attached = false`, it renames only
-   sessions nobody is attached to, and asks the session for its clients once more first. zellij moves a renamed
-   session's files to the new name, then tells the job that writes them every second, and a write in between makes the
-   old name's folder again: zellij then lists an exited session under the old name, a copy that attach would bring back.
-   So once the pass has been through its sessions, at least 1.5 seconds after its last rename, it deletes an exited
-   session under a name it renamed a session away from, with `zellij delete-session NAME`, never `--force`, and without
-   the `exited_after` wait: until the rename the name was the renamed session's own, so no other session had it. It
-   keeps such a copy when its name is protected, by the protect pattern in the settings it read or by the protected list
-   read again, and a protected copy stays as any protected session does. It keeps one whose files were written more than
-   1.5 seconds after the rename, which someone brought back meanwhile; those times are the file system's, so a clock set
-   back, or a network file system whose clock is off from this machine's, can blur the two. It keeps one zellij refuses
-   because it runs again, and starts no such delete past its 40 seconds. A copy zellij writes after the look, or one the
-   pass does not get to, waits like any exited session. A rename in the dashboard or with `rename` looks the same way,
-   under the lock, once it has said the rename is done; it moves the protected list's entry to the new name, so there
-   only the pattern protects the old name. Closed or stopped within those 1.5 seconds, it leaves the copy to wait like
-   any exited session.
+   sessions nobody is attached to, and asks the session for its clients once more first. A session made anew under the
+   name since the facts were read keeps it. zellij moves a renamed session's files to the new name, then tells the job
+   that writes them every second, and a write in between makes the old name's folder again: zellij then lists an exited
+   session under the old name, a copy that attach would bring back. So once the pass has been through its sessions, at
+   least 1.5 seconds after its last rename, it deletes an exited session under a name it renamed a session away from,
+   with `zellij delete-session NAME`, never `--force`, and without the `exited_after` wait: until the rename the name
+   was the renamed session's own, so no other session had it. It keeps such a copy when its name is protected, by the
+   protect pattern in the settings it read or by the protected list read again, and a protected copy stays as any
+   protected session does. It keeps one whose files were written more than 1.5 seconds after the rename, which someone
+   brought back meanwhile; those times are the file system's, so a clock set back, or a network file system whose clock
+   is off from this machine's, can blur the two. It keeps one zellij refuses because it runs again, and starts no such
+   delete past its 40 seconds. A copy zellij writes after the look, or one the pass does not get to, waits like any
+   exited session. A rename in the dashboard or with `rename` looks the same way, under the lock, once it has said the
+   rename is done; it moves the protected list's entry to the new name, so there only the pattern protects the old name.
+   Closed or stopped within those 1.5 seconds, it leaves the copy to wait like any exited session.
 
 A dry run (`dry_run = true`, or `run --dry-run`) does steps 1 to 6, and in steps 7 and 8 only logs what it would do.
 `plan` and the dashboard do steps 3 to 6 only: no lock, no log, no change.
@@ -95,7 +96,7 @@ dashboard's detail panel marks with ✗.
 | `no-server` | no server process serves its socket | `SKIP server PID not found` |
 | `attached` | a client is attached | `SKIP client attached (1 client(s) attached)` |
 | `attach-unknown` | whether one is attached cannot be told | `SKIP attach-check uncertain (...)` |
-| `no-panes` | the server has no pane processes: it is starting or stopping | `SKIP server has no pane processes (transient)` |
+| `no-panes` | the server has no pane processes: it is starting or stopping, or all its panes hold commands that ended; once that has lasted `idle_after`, the session is `idle-old` | `SKIP server has no pane processes (transient)` |
 | `busy` | a pane runs anything but a shell at its prompt | `SKIP running in a pane: htop` |
 | `idle-recent` | idle for less than `idle_after` | `SKIP IDLE for 12m, reaped after 1h` |
 | `idle-old` | idle `idle_after` or more: **deleted** | `REAP IDLE, 2h 14m since last activity` |
@@ -116,7 +117,7 @@ dashboard's detail panel marks with ✗.
 | `no-server` | `server not found` |
 | `attached` | `attached` |
 | `attach-unknown` | `attach state unknown` |
-| `no-panes` | `starting or stopping` |
+| `no-panes` | `nothing runs in it` |
 | `busy` | `running htop` |
 
 `exited-live` applies only to exited sessions, `protected-command` only to running ones. An exited session stops at
@@ -141,16 +142,22 @@ dashboard's detail panel marks with ✗.
   ([naming](setup.md#naming-sessions-after-what-they-show)). For an agent started in a folder of projects (the home
   directory, one named for holding them, or one with a repository in it or a level down), a command that touches no
   repository works in the first folder on the way down to its paths that is not one, read from the file system, and is
-  counted as a repository is; a hidden folder, one beginning with `_` or one named for what it holds (`notes`,
-  `output`) met on the way names nothing. Three levels or more down, a project folder is called after the folder
-  holding it too, unless that one is named for holding projects or the name has no English word.
+  counted as a repository is; a hidden folder, one beginning with `_`, one named for what it holds (`notes`, `output`),
+  one a toolchain keeps in the home (`~/go`) or one that does not exist here names nothing. Three levels or more down, a
+  project folder is called after the folder holding it too, unless that one is named for holding projects, the two
+  together are too long, or the name has no English word.
 - **Last use** of a running session is the newest read or write time of its panes' terminals (`/dev/pts/N`). The kernel
   moves it on input and output only, so a redraw or zellij's own bookkeeping does not count. Exited sessions use their
   files in zellij's cache, which stopped changing when the server ended. Where no terminal can be read, which is every
-  session on Windows, a running session is idle from the later of the first pass that found it quiet (no client,
-  every pane at a prompt) and the last change of its files, which zellij rewrites when a client attaches or leaves.
-  The files alone do not change when a pane prints. The first quiet pass is kept in the state directory (`quiet`),
-  and such a session can go up to one interval late.
+  session on Windows, a running session is idle from the later of the first pass that found it quiet (no client, every
+  pane at a prompt) and the last change of its files, which zellij rewrites when a client attaches or leaves. It
+  rewrites them too when it is asked for the sessions, as every pass asks: a pass notes when it asked, and those writes
+  count for nothing. Other questions, such as `zellij list-sessions`, `plan` or an open dashboard, start the wait over.
+  The files alone do not change when a pane prints. The first quiet pass is kept in the state directory (`quiet`), and
+  such a session can go up to one interval late. So can one whose commands have all ended: zellij keeps an ended
+  command's pane, with no process and no terminal, until a key is pressed in it. zellij 0.43 rewrites a session's files
+  every second, so there such a session stays. All of these are times on the system's clock: one set forward, as a
+  machine without a battery clock does once it reaches a time server, makes every session look that much older.
 - **Attached clients** come from the kernel's socket table on Linux: each connection a server accepted, with its other
   end still open, is one client. When the table cannot tell, and always on macOS and Windows, `zellij action list-clients` asks the server itself, and when the
   server does not answer, the count zellij writes to its metadata file can add a client. Browser clients (zellij's web
@@ -160,7 +167,9 @@ dashboard's detail panel marks with ✗.
   (`bash`, `zsh`, `fish`, `nu`, `pwsh`, `cmd` and others, plus `shells`), started without a script, with no child
   process. On Windows the console host each pane runs behind is not a pane. A command in
   the foreground or the background, or a program the pane runs itself (`zellij run`, a command pane from a layout), makes
-  it busy, and so does a job with its input redirected (`nohup`).
+  it busy, and so does a job with its input redirected (`nohup`). A job whose own shell has ended, as one started with
+  `(command &)` has, is no longer under the pane, though it keeps the pane's terminal: it does not make the pane busy,
+  since prompt themes leave helpers of theirs the same way. What it prints still counts as use.
 - **Protected programs** are looked for in every process under the server. The saved layout counts only where the
   processes cannot tell: when no pane process is in sight or no pane states can be read, or while zellij holds a
   command pane that waits to run, before its first run or again after its program ended, which leaves no process to
@@ -168,13 +177,16 @@ dashboard's detail panel marks with ✗.
   layout once a session is down to one plain shell, so the file can name an agent that quit long ago. A program
   matches by its process name, its executable's name or the script an interpreter runs, as a whole word:
   `node .../claude-code/cli.js` matches `claude`, `claudette` does not.
-- **The server** is found from the socket file. On Linux its inode leads, through the kernel's socket table, to the
-  process listening on it; on macOS its creation time matches the server that started then; on Windows the file holds
-  the server's process ID. zellij keeps a server's command line when its session is renamed, so this is what finds
-  renamed sessions. Without such a match (a Linux kernel without `unix_diag`, or on macOS two servers started less than
-  about 0.1 s apart) a renamed session is kept as `no-server`. The command line is what is left then, and it names the
-  socket a server started with: once any session has been renamed, that name may be another session's, so no server is
-  found by it and every running session is kept as `no-server` until the sessions renamed have ended.
+- **The server** is found from the socket file, the one in the directory zellij lists the sessions from. Servers that an
+  older zellij started, or that were started without `XDG_RUNTIME_DIR`, keep theirs in another directory and can have a
+  session of the same name; when only such ones have the name, and more than one does, the session is kept as
+  `no-socket`. On Linux its inode leads, through the kernel's socket table, to the process listening on it; on macOS its
+  creation time matches the server that started then; on Windows the file holds the server's process ID. zellij keeps a
+  server's command line when its session is renamed, so this is what finds renamed sessions. Without such a match (a
+  Linux kernel without `unix_diag`, or on macOS two servers started less than about 0.1 s apart) a renamed session is
+  kept as `no-server`. The command line is what is left then, and it names the socket a server started with: once any
+  session has been renamed, that name may be another session's, so no server is found by it and every running session is
+  kept as `no-server` until the sessions renamed have ended.
 
 ## The log
 
@@ -204,9 +216,9 @@ Every line the log can hold:
 | `  -> deleted the copy: NAME` | that copy was deleted |
 | `  -> could not delete the copy: NAME :: ERROR` | zellij refused; the copy waits like any exited session, and it is no failure of the pass |
 | `  -> FAILED: NAME :: ERROR` | zellij refused the delete, or the session was still running five seconds later |
-| `  -> kept: NAME :: REASON` | something changed just before the delete: a client attached, a job started in a pane, the name was protected, an exited session runs again; for a copy, its name is protected, its files were written since the rename or could not be found or read, the protected list could not be read again, or the pass's 40 seconds were up |
+| `  -> kept: NAME :: REASON` | something changed just before the delete: a client attached, a job started in a pane, the session was deleted and another made under its name, the name was protected, an exited session runs again; for a copy, its name is protected, its files were written since the rename or could not be found or read, the protected list could not be read again, or the pass's 40 seconds were up |
 | `  -> renamed: OLD → NEW` | `auto_rename` renamed a survivor |
-| `  -> kept name: NAME :: REASON` | the name was protected just before the rename, or a client attached (with `auto_rename_attached = false`), so the session keeps its name for now |
+| `  -> kept name: NAME :: REASON` | the name was protected just before the rename, a client attached (with `auto_rename_attached = false`), or the session was deleted and another made under its name, so the session keeps its name for now |
 | `  -> could not record the name NAME: ERROR` | the list of given names could not be written; the rename goes on, and the session keeps that name until someone changes it |
 | `  -> rename FAILED: OLD → NEW :: ERROR` | zellij refused the rename, or took it without listing the new name in time |
 | `  -> rename gave up: OLD → NEW (too many collisions)` | every numbered name was taken |

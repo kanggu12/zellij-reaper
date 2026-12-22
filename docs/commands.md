@@ -52,8 +52,9 @@ a zellij command run there waits for a session by that name. **`shell-hook bash|
 [setup](setup.md#naming-sessions-after-what-they-show).
 
 **`logs`** prints the last 50 lines of the decision log (`-n` for another number), colored by kind. `-f` keeps
-printing new lines and follows the log across rotations. The lines are printed as they were written, in English, so
-they can be searched and quoted; the dashboard's log view says them in its language.
+printing new lines and follows the log across rotations. The words are the log's own, in English, so they
+can be searched for; the time is shortened (`12-22 09:13:37` for `[2026-12-22 09:13:37]`). The dashboard's log view says
+the lines in its language.
 
 **`doctor`** checks zellij and its version, the timers' service (systemd, launchd or the Task Scheduler), the timer
 (installed, enabled, running this binary, the interval it was installed with), the names timer when `auto_rename` is on,

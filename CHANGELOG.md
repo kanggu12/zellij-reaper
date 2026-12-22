@@ -6,6 +6,42 @@ that only fixes raises the patch number. Each release's section here is its rele
 
 ## [Unreleased]
 
+## [0.18.1] - 2026-12-22
+
+A final review of the whole program: two ways a session at work could be deleted are closed, idle sessions on Windows go
+after their wait, and names come out right in more places.
+
+### Fixed
+
+- A session at work could be deleted when an idle one of the same name ran in another socket directory, as after an
+  upgrade from zellij 0.43 with sessions still running, or with one started without `XDG_RUNTIME_DIR`: the idle one was
+  judged, and the delete, which goes by name, ended the other. Now a session is judged by the server in the directory
+  zellij lists the sessions from.
+- On Windows an idle session was never deleted unless `idle_after` was shorter than the time between passes, and with
+  the default 12 hours none was: idle time counts there from the session's files, and zellij writes them anew whenever
+  a pass asks it for the sessions. A pass now tells those writes from a client's.
+- A session deleted and made again under its name while a pass ran could be deleted with the job in it. Right before a
+  delete or a rename, a pass now looks whether the name still leads to the session it judged.
+- With zellij's sockets on btrfs, a renamed session was kept for good as `server not found`, and
+  `recover --aggressive` took every server for one whose socket file is gone, and could stop idle ones.
+- A session whose only panes hold commands that ended was kept for good as `starting or stopping`. It now waits
+  `idle_after` like one at a prompt, and `plan` says `nothing runs in it` until then. Where zellij rewrites a
+  session's files all the time, as 0.43 does, nothing tells when such a session was last used, and it stays.
+- A coding agent's session could be named after a folder that is not there: one on a server a command reached with `ssh`,
+  in a container, deleted since, or spelled with a shell variable (`$d/notes.md` gave `d`). Only a folder that exists
+  names a session.
+- A folder named for what it holds or for holding projects is told with a number before it too: `6-backup` names
+  nothing, and `2-projects` is gone through.
+- Folders that toolchains keep in the home directory, such as `~/go` and `~/Library`, name nothing.
+- A repository cloned into a part of a project kept out of git (`vendor`, `_scratch`, `node_modules`) no longer makes the
+  project a folder of projects, which named the session after one of its folders.
+- Whether a folder is a folder of projects no longer turns with how many others are in it: past 16, a new folder could
+  rename a session.
+- A project folder whose name is too long together with its parent's goes by its own name. The parent's alone was left,
+  the same for each of its folders.
+- A look for repositories no longer enters a network drive mounted in a folder of projects: one whose server does not
+  answer could have held every pass.
+
 ## [0.18.0] - 2026-12-22
 
 A coding agent's session that works outside any git repository is named after the folder it works in.
@@ -864,7 +900,8 @@ These were wrong in the shell version:
 - `recover --aggressive` stopped the servers of renamed sessions as if they were orphans.
 - A pass that found no sessions was logged as `zellij list-sessions failed`.
 
-[Unreleased]: https://github.com/kanggu12/zellij-reaper/compare/v0.18.0...HEAD
+[Unreleased]: https://github.com/kanggu12/zellij-reaper/compare/v0.18.1...HEAD
+[0.18.1]: https://github.com/kanggu12/zellij-reaper/releases/tag/v0.18.1
 [0.18.0]: https://github.com/kanggu12/zellij-reaper/releases/tag/v0.18.0
 [0.17.2]: https://github.com/kanggu12/zellij-reaper/releases/tag/v0.17.2
 [0.17.1]: https://github.com/kanggu12/zellij-reaper/releases/tag/v0.17.1
