@@ -754,7 +754,14 @@ sock_of() {
 }
 running() { [ -n "$(server_pid "$1")" ]; }
 stopped() { sleep 1; [ -z "$(server_pid "$1")" ]; }
-start orph-client && { script -qfec "$Z attach orph-client" /dev/null >/dev/null 2>&1 & }
+# The client is attached before the next session starts: on a slow machine it
+# once never came to be, and the server was rightly stopped as one nobody uses.
+start orph-client
+for _ in 1 2 3; do
+  { script -qfec "$Z attach orph-client" /dev/null >/dev/null 2>&1 & }
+  for _ in $(seq 50); do [ "$(clients_on orph-client)" -ge 1 ] && break 2; sleep 0.1; done
+  echo "  (attaching to orph-client again)"
+done
 start orph-busy && run_pane orph-busy 'sleep 99999' -- sleep 99999
 start orph-idle
 # One renamed since it started, and busy.
@@ -854,17 +861,32 @@ printf '%s\n' '#!/bin/sh' \
   '      name:*) (cd /srv/projects && exec sh -c "sleep 100000; true" work "${dir#name:}") & pid=$! ;;' \
   '      *) (cd "$dir" && exec sleep 100000) & pid=$! ;;' \
   '    esac' \
+  '    echo "${pid:-none}" >/tmp/agent-pid' \
   '  fi' \
   '  sleep 0.1' \
   'done' >/usr/local/sbin/codex
 chmod +x /usr/local/sbin/codex
 printf 'layout {\n    cwd "/srv/projects"\n    pane command="codex"\n}\n' >/tmp/agent.kdl
 : >/tmp/agent-at
-# work has the agent run a command in a directory, and waits until it runs.
+# work has the agent run a command in a directory, and waits until it runs: a
+# pass that looks while the command is still on its way there counts nothing,
+# and the four in a row that move a session are then three.
 work() {
+  local pid
+  rm -f /tmp/agent-pid
   printf '%s\n' "$1" >/tmp/agent-at
-  for _ in $(seq 50); do [ ! -s /tmp/agent-at ] && break; sleep 0.1; done
-  sleep 0.3
+  for _ in $(seq 200); do
+    pid=$(cat /tmp/agent-pid 2>/dev/null)
+    case "$pid:$1" in
+      :*) ;;
+      *:stop) return 0 ;;
+      *:name:*) tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null | grep -qF " ${1#name:}" && return 0 ;;
+      *) [ "$(cat "/proc/$pid/comm" 2>/dev/null)" = sleep ] && return 0 ;;
+    esac
+    sleep 0.1
+  done
+  echo "  (the agent did not start its command in $1)"
+  return 1
 }
 # names runs a names pass, the one the names timer runs every few minutes.
 names() { env ZELLIJ_REAPER_AUTO_RENAME=1 $R run --names-only --quiet; }
@@ -1106,7 +1128,10 @@ esac
 $Z delete-session all-ended --force >/dev/null 2>&1
 # The same with a job the command left behind: it is under process 1 by now,
 # no child of the server's, and still has the pane's terminal open.
-printf 'layout {\n  pane command="bash" {\n    args "-c" "setsid sleep 66666 & sleep 1"\n  }\n}\n' >/tmp/left.kdl
+# The command ends once the job is on its own (sleep runs only after setsid).
+# shellcheck disable=SC2016 # expanded in the pane, not here
+printf '%s\n' 'setsid sleep 66666 &' 'until pgrep -xf "sleep 66666" >/dev/null; do sleep 0.1; done' 'sleep 1' >/tmp/left.sh
+printf 'layout {\n  pane command="bash" {\n    args "/tmp/left.sh"\n  }\n}\n' >/tmp/left.kdl
 timeout 20 $Z --layout /tmp/left.kdl attach --create-background all-ended >/dev/null 2>&1
 wait_reachable all-ended
 for _ in $(seq 100); do
@@ -1124,9 +1149,12 @@ check "and runs on" pgrep -f '^sleep 66666'
 $Z delete-session all-ended --force >/dev/null 2>&1
 # And with a shell at its prompt beside it, unused for hours: what the job
 # prints is a use of the session, though no process of a pane has its terminal.
-printf 'layout {\n  pane\n  pane command="bash" {\n    args "-c" "setsid bash -c \\"while :; do echo tick; sleep 1; done\\" & sleep 1"\n  }\n}\n' >/tmp/beside.kdl
+printf '%s\n' 'while :; do echo tick; : >/tmp/ticking; sleep 1; done' >/tmp/tick.sh
+printf '%s\n' 'setsid bash /tmp/tick.sh &' 'until [ -e /tmp/ticking ]; do sleep 0.1; done' 'sleep 1' >/tmp/beside.sh
+printf 'layout {\n  pane\n  pane command="bash" {\n    args "/tmp/beside.sh"\n  }\n}\n' >/tmp/beside.kdl
 start beside /tmp/beside.kdl
-sleep 3
+# Until the pane's command has ended and only the shell is left.
+for _ in $(seq 100); do [ -e /tmp/ticking ] && ! pgrep -xf 'bash /tmp/beside.sh' >/dev/null && break; sleep 0.1; done
 age_ptys beside '-3 hours'
 sleep 2
 check "a job that prints beside an idle shell is a use" is_code beside idle-recent
@@ -1157,6 +1185,8 @@ else
   for c in $(pgrep -P "$other") $(pgrep -P "$twin"); do
     t=$(readlink "/proc/$c/fd/0") && case "$t" in /dev/pts/*) touch -d '-5 hours' "$t" ;; esac
   done
+  # zellij leaves a session out of its list while its server is slow to answer.
+  for _ in 1 2 3 4 5; do [ "$(code twin)" != absent ] && break; sleep 1; done
   check "the listed one is judged by its own panes" is_code twin busy
   check "a pass succeeds" $R run --quiet
   check "and leaves its job running" pgrep -f '^sleep 77777'
