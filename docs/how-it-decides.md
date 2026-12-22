@@ -138,7 +138,12 @@ dashboard's detail panel marks with ✗.
   child of the agent's process is one command, with what runs under it, and counts from when it started. A pass counts
   the newest when it started after the last one counted; two counted in a row in one repository settle it, four in a row
   in one other repository move it, and it is kept between commands
-  ([naming](setup.md#naming-sessions-after-what-they-show)).
+  ([naming](setup.md#naming-sessions-after-what-they-show)). For an agent started in a folder of projects (the home
+  directory, one named for holding them, or one with a repository in it or a level down), a command that touches no
+  repository works in the first folder on the way down to its paths that is not one, read from the file system, and is
+  counted as a repository is; a hidden folder, one beginning with `_` or one named for what it holds (`notes`,
+  `output`) met on the way names nothing. Three levels or more down, a project folder is called after the folder
+  holding it too, unless that one is named for holding projects or the name has no English word.
 - **Last use** of a running session is the newest read or write time of its panes' terminals (`/dev/pts/N`). The kernel
   moves it on input and output only, so a redraw or zellij's own bookkeeping does not count. Exited sessions use their
   files in zellij's cache, which stopped changing when the server ended. Where no terminal can be read, which is every

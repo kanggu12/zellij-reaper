@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/kanggu12/zellij-reaper/internal/core/rename"
 	"github.com/kanggu12/zellij-reaper/internal/machine/procfs"
 	"github.com/kanggu12/zellij-reaper/internal/machine/repo"
 )
@@ -19,7 +20,9 @@ import (
 // of many projects. The commands it runs say more: each runs in the directory
 // of the project the agent is working on at that moment. AgentWork is what a
 // survey sees of that, for a pass to name the session after the project (see
-// reaper's project book).
+// reaper's project book). A project is a git repository, or, for work outside
+// any, the project folder the work is in, under a folder of projects
+// (workFolder).
 
 // maxAgentProcs bounds how many processes under one agent a survey reads: an
 // agent running a build can have many, and the newest few say where it works.
@@ -36,15 +39,19 @@ type AgentWork struct {
 	// Started is the repository of the directory the agent was started in,
 	// "" when that is in none.
 	Started string
-	// Work lists the repositories the agent's commands run in now, newest
+	// Work lists the projects the agent's commands run in now, newest
 	// command first: each with when its newest command there started.
 	Work []Sighting
 }
 
-// Sighting is a repository an agent's command runs in, and when that command
+// Sighting is a project an agent's command runs in, and when that command
 // started (procfs.StartMark).
 type Sighting struct {
-	Repo string
+	// Place is the project: a repository, or a folder in none (workFolder).
+	Place string
+	// Name is what a folder is called, "" for a repository: its own name
+	// says what it is.
+	Name string
 	Mark int64
 }
 
@@ -72,11 +79,18 @@ func workOf(t *procfs.Table, a *procfs.Proc, agents []string, repos *repo.Finder
 	if mark, ok := procfs.StartMarkOf(root, a); ok {
 		w.ID = strconv.Itoa(a.PID) + ":" + strconv.FormatInt(mark, 10)
 	}
-	w.Started = repos.Root(t.Cwd(a.PID))
-	own := settingsOf(root, a, repos.Homes(), t.Cwd(a.PID))
+	// Where the agent was started: a repository there is the project it
+	// works in until its commands say otherwise, and outside any, a folder
+	// under it can be one, when it holds projects (workspaceOf).
+	start := t.Cwd(a.PID)
+	w.Started = repos.Root(start)
+	own := settingsOf(root, a, repos.Homes(), start)
+	space := workspaceOf(start, w.Started, repos)
 	a = innermost(t, a, w.Program)
-	// newest holds, per repository, the start of the newest command there.
+	// newest holds, per project, the start of the newest command there, and
+	// names, what a folder is called (workFolder).
 	newest := map[string]int64{}
+	names := map[string]string{}
 	budget := maxAgentProcs
 	// Each child of the agent's is a command it runs, or a helper it keeps
 	// (a language server, a tool's server), and what runs under it is part
@@ -89,16 +103,17 @@ func workOf(t *procfs.Table, a *procfs.Proc, agents []string, repos *repo.Finder
 		// The command and what runs under it, within what is left to read.
 		procs := append([]*procfs.Proc{c.proc}, t.Descendants(c.proc.PID, budget-1)...)
 		budget -= len(procs)
-		r := commandRepo(t, procs, repos, own)
+		r, name := commandPlace(t, procs, repos, own, space)
 		if r == "" {
 			continue
 		}
 		if m, seen := newest[r]; !seen || c.mark > m {
 			newest[r] = c.mark
 		}
+		names[r] = name
 	}
 	for r, m := range newest {
-		w.Work = append(w.Work, Sighting{Repo: r, Mark: m})
+		w.Work = append(w.Work, Sighting{Place: r, Name: names[r], Mark: m})
 	}
 	// Newest first. Two commands that started at once keep an order that does
 	// not change between runs.
@@ -106,7 +121,7 @@ func workOf(t *procfs.Table, a *procfs.Proc, agents []string, repos *repo.Finder
 		if w.Work[i].Mark != w.Work[j].Mark {
 			return w.Work[i].Mark > w.Work[j].Mark
 		}
-		return w.Work[i].Repo < w.Work[j].Repo
+		return w.Work[i].Place < w.Work[j].Place
 	})
 	return w
 }
@@ -144,11 +159,15 @@ func newestFirst(children []*procfs.Proc, root string) []command {
 	return out
 }
 
-// commandRepo is the repository a command works in: the one its processes'
-// command lines name most (namedPaths), since a command may act on files away
-// from where it runs (Claude Code runs a helper agent's commands where the
-// agent stood when it started the helper, and they name the files they work on
-// in full); else the one most of its processes run in.
+// commandPlace is the project a command works in, and what a folder is called
+// ("" for a repository). A repository first: the one its processes' command
+// lines name most (namedPaths), since a command may act on files away from
+// where it runs (Claude Code runs a helper agent's commands where the agent
+// stood when it started the helper, and they name the files they work on in
+// full); else the one most of its processes run in (pick). A command that
+// touches no repository at all works in a project folder, counted the same
+// way, when the agent was started in a folder of projects, space
+// (folderPlace).
 //
 // Only a path within the command's reach counts: under the home directory,
 // under a directory one of its processes runs in, or beside the repository
@@ -158,8 +177,12 @@ func newestFirst(children []*procfs.Proc, root string) []command {
 // silicon (/opt/homebrew) is one. Nor is a path on another disk looked up,
 // which may be a network mount that hangs. A tie among the paths named goes to
 // the one of them the processes run in; else a tie says nothing.
-func commandRepo(t *procfs.Table, procs []*procfs.Proc, repos *repo.Finder, own []string) string {
+func commandPlace(t *procfs.Table, procs []*procfs.Proc, repos *repo.Finder, own []string, space string) (place, name string) {
 	homes := repos.Homes()
+	// looseRan and looseNamed hold the paths the command runs in and names
+	// that are in no repository: a folder may be its project, when no
+	// repository is.
+	var looseRan, looseNamed []string
 	// reach holds the directories under which a named path counts.
 	reach := map[string]bool{}
 	for _, h := range homes {
@@ -185,6 +208,8 @@ func commandRepo(t *procfs.Table, procs []*procfs.Proc, repos *repo.Finder, own 
 			if parent, ok := beside(r); ok {
 				reach[parent] = true
 			}
+		} else {
+			looseRan = append(looseRan, cwd)
 		}
 	}
 	// The root of the file system holds everything: it reaches nothing.
@@ -197,9 +222,25 @@ func commandRepo(t *procfs.Table, procs []*procfs.Proc, repos *repo.Finder, own 
 			}
 			if r := repos.Root(p); r != "" {
 				named[r]++
+			} else {
+				looseNamed = append(looseNamed, p)
 			}
 		}
 	}
+	// No repository in sight: the project folder the work is in, if any. A
+	// command that touches a repository at all is that repository's, or no
+	// one's.
+	if len(named) == 0 && len(ran) == 0 {
+		return folderPlace(looseRan, looseNamed, space, repos)
+	}
+	return pick(named, ran), ""
+}
+
+// pick is the project counts of a command's paths say: the one its command
+// lines name most; of several named as often, the one its processes run in
+// most; with none named, the one they run in most. "" for a tie that leaves
+// none.
+func pick(named, ran map[string]int) string {
 	if len(named) == 0 {
 		r, _ := most(ran)
 		return r
@@ -207,13 +248,174 @@ func commandRepo(t *procfs.Table, procs []*procfs.Proc, repos *repo.Finder, own 
 	if r, ok := most(named); ok {
 		return r
 	}
-	// A tie among the named: the one the command's processes run in.
 	tied := map[string]int{}
 	for r := range leaders(named) {
 		tied[r] = ran[r]
 	}
 	r, _ := most(tied)
 	return r
+}
+
+// folderPlace is the project folder a command that touches no repository
+// works in, and what it is called: each path the command runs in or names
+// stands for the project folder it is in (workFolder), and these are counted
+// as repositories are (pick). So a helper naming files in one folder works
+// there wherever it stands, and two folders named once each, with the
+// command in neither, say nothing. None when the agent was not started in a
+// folder of projects (space "", workspaceOf).
+func folderPlace(ranIn, namedIn []string, space string, repos *repo.Finder) (folder, name string) {
+	if space == "" {
+		return "", ""
+	}
+	ran, named := map[string]int{}, map[string]int{}
+	names := map[string]string{}
+	for _, p := range ranIn {
+		if f, n := workFolder(p, space, repos); f != "" {
+			ran[f]++
+			names[f] = n
+		}
+	}
+	for _, p := range namedIn {
+		if f, n := workFolder(p, space, repos); f != "" {
+			named[f]++
+			names[f] = n
+		}
+	}
+	f := pick(named, ran)
+	return f, names[f]
+}
+
+// partFolders are folder names that say what a folder holds, not what it is
+// for: notes, output, scripts or scratch. One right in a folder of projects is
+// that folder's, no project, and work in it names nothing. Compared in lower
+// case.
+var partFolders = map[string]bool{
+	"lib": true, "libs": true, "pkg": true, "internal": true, "cmd": true, "bin": true, "build": true,
+	"builds": true, "dist": true, "out": true, "output": true, "outputs": true, "target": true,
+	"assets": true, "static": true, "public": true, "files": true, "data": true, "docs": true, "doc": true,
+	"notes": true, "tmp": true, "temp": true, "cache": true, "logs": true, "log": true, "test": true,
+	"tests": true, "spec": true, "specs": true, "scripts": true, "tools": true, "examples": true,
+	"example": true, "vendor": true, "node_modules": true, "drafts": true, "draft": true, "archive": true,
+	"backup": true, "backups": true, "images": true, "img": true, "icons": true, "media": true,
+	"fonts": true, "styles": true, "css": true, "js": true, "screenshots": true,
+}
+
+// holderFolders are folder names that say a folder holds projects (~/src,
+// ~/Documents): work in one is in one of its folders. Compared in lower case.
+var holderFolders = map[string]bool{
+	"src": true, "source": true, "sources": true, "code": true, "dev": true, "projects": true,
+	"repos": true, "repositories": true, "work": true, "workspace": true, "workspaces": true,
+	"documents": true, "desktop": true, "downloads": true,
+}
+
+// workspaceOf is the folder an agent was started in when that is a folder of
+// projects, under which its work outside any repository is named after the
+// project folder it is in (workFolder); "" when it is not. An agent started in
+// a repository works in it (started). One started in a folder of its own, such
+// as a thesis kept out of git, works on that folder as a whole, and its
+// folders (chapters, figures) are no projects: its title says more. A folder
+// of projects is the home directory, a folder named for holding projects
+// (holderFolders), or one with a repository in it or a level further down
+// (repo.Finder.IsWorkspace). The root, and a path that is not absolute, are
+// none.
+func workspaceOf(start, started string, repos *repo.Finder) string {
+	if started != "" || start == "" || !filepath.IsAbs(start) {
+		return ""
+	}
+	start = filepath.Clean(start)
+	if start == string(filepath.Separator) {
+		return ""
+	}
+	if slices.Contains(repos.Homes(), start) || holderFolders[strings.ToLower(filepath.Base(start))] ||
+		repos.IsWorkspace(start) {
+		return start
+	}
+	return ""
+}
+
+// workFolder is the project folder path p is in under space, a folder of
+// projects, and what it is called (folderName). Going down from space, the
+// first folder that is not itself a folder of projects is the project: one
+// named for holding projects (holderFolders), or with a repository in it or a
+// level further down (repo.Finder.IsWorkspace), is gone through. So every
+// folder of a project, however deep, stands for it, as every folder of a
+// repository stands for that repository. p names its folder: itself when it
+// is a directory, else the one it is in.
+//
+// "" when p is not under space, or is in a folder of projects itself; and
+// when the way down meets a hidden folder, one whose name begins with "_"
+// (.cache, _scratch) or one named for what it holds (partFolders: notes,
+// output), which is the folder of projects' own, not a project.
+func workFolder(p, space string, repos *repo.Finder) (folder, name string) {
+	p = filepath.Clean(p)
+	rel, ok := below(p, space, repos.Homes())
+	if !ok {
+		return "", ""
+	}
+	parts := strings.Split(rel, string(filepath.Separator))
+	// A file names the folder it is in.
+	if !repos.IsDir(p) {
+		parts = parts[:len(parts)-1]
+	}
+	for i, part := range parts {
+		low := strings.ToLower(part)
+		if strings.HasPrefix(part, ".") || strings.HasPrefix(part, "_") || partFolders[low] {
+			return "", ""
+		}
+		dir := filepath.Join(append([]string{space}, parts[:i+1]...)...)
+		if holderFolders[low] || repos.IsWorkspace(dir) {
+			continue
+		}
+		return dir, folderName(parts[:i+1])
+	}
+	return "", ""
+}
+
+// below is p's path under space, false when p is not under it or is space
+// itself. A home directory reached through a link has two spellings
+// (/home/me and /data/me): space is read with links resolved, as a process's
+// directory is, while a path a command names is spelled as the home was
+// given, so p is also tried under space spelled from each.
+func below(p, space string, homes []string) (string, bool) {
+	tries := []string{space}
+	for _, h := range homes {
+		rest, ok := strings.CutPrefix(space, h)
+		if !ok || (rest != "" && !strings.HasPrefix(rest, string(filepath.Separator))) {
+			continue
+		}
+		for _, other := range homes {
+			if other != h {
+				tries = append(tries, other+rest)
+			}
+		}
+	}
+	for _, s := range tries {
+		rel, err := filepath.Rel(s, p)
+		if err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return rel, true
+		}
+	}
+	return "", false
+}
+
+// folderName is what a project folder is called, from its parts below the
+// folder of projects the agent was started in: its own name, after its
+// parent's three levels or more down. The two levels at the top are broad
+// (work, personal); below them a project's parent says whose it is (a client,
+// a company), and the project's own name what it is (browser, report). A
+// parent named for holding projects (holderFolders) says nothing of whose. A
+// name with no English word stays alone, so that the parent's does not stand
+// for the project and the title takes its turn.
+func folderName(parts []string) string {
+	name := parts[len(parts)-1]
+	if len(parts) < 3 {
+		return name
+	}
+	parent := parts[len(parts)-2]
+	if holderFolders[strings.ToLower(parent)] || !rename.SaysSomething(name) {
+		return name
+	}
+	return parent + "-" + name
 }
 
 // beside is the folder that holds a repository, where its neighbours are, and

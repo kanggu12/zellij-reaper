@@ -164,10 +164,14 @@ type Session struct {
 	// it from a later server that got the same pid, after a reboot say; 0
 	// when it could not be read.
 	ServerStart int64
-	// Project is the repository a pass settled on for the session's agent
-	// from what it saw over several surveys (reaper's project book), which
-	// auto_rename names the session after; "" when it has none.
+	// Project is the project (a repository, or a folder in none) a pass
+	// settled on for the session's agent from what it saw over several
+	// surveys (reaper's project book), which auto_rename names the session
+	// after; "" when it has none.
 	Project string
+	// ProjectName is what Project is called when it is a folder
+	// (Sighting.Name), "" for a repository.
+	ProjectName string
 	// Former are the names the session had, as passes saw it (reaper's book
 	// of former names): zellij 0.44 and 0.45 refuse a session a name it had
 	// before, so auto_rename gives it a tail instead of asking.

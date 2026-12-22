@@ -3,6 +3,7 @@ package repo
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 )
 
@@ -180,5 +181,65 @@ func TestAHomeReachedThroughALinkIsNoProjectEither(t *testing.T) {
 	// Both are the home, for whoever asks.
 	if got := f.Homes(); len(got) != 2 || got[0] != filepath.Join(root, "data/me") || got[1] != filepath.Join(root, "home") {
 		t.Errorf("Homes = %q", got)
+	}
+}
+
+func TestAFolderWithARepositoryRightInItHoldsProjects(t *testing.T) {
+	root := t.TempDir()
+	// src holds a checkout, wt a worktree (a .git file), deep a checkout one
+	// level further down, plain nothing.
+	mkdirs(t, root, "src/web/.git", "wt/app", "deep/group/api/.git", "plain/notes")
+	write(t, root, "wt/app/.git", "gitdir: /elsewhere/.git/worktrees/app\n")
+	write(t, root, "plain/README.md", "")
+	f := &Finder{}
+	for dir, want := range map[string]bool{"src": true, "wt": true, "deep": false, "deep/group": true, "plain": false, "missing": false} {
+		if got := f.holdsRepositories(filepath.Join(root, dir)); got != want {
+			t.Errorf("holdsRepositories(%s) = %v, want %v", dir, got, want)
+		}
+	}
+	// A file is no directory, and neither is what is not there.
+	for p, want := range map[string]bool{"plain": true, "plain/README.md": false, "missing": false} {
+		if got := f.IsDir(filepath.Join(root, p)); got != want {
+			t.Errorf("IsDir(%s) = %v, want %v", p, got, want)
+		}
+	}
+	// One look per survey: a folder that gains a checkout keeps its answer.
+	mkdirs(t, root, "plain/new/.git")
+	if f.holdsRepositories(filepath.Join(root, "plain")) {
+		t.Error("asked again in the same survey, the answer changed")
+	}
+	if !(&Finder{}).holdsRepositories(filepath.Join(root, "plain")) {
+		t.Error("a new survey does not see the new checkout")
+	}
+}
+
+func TestAFolderOfProjectsHasARepositoryInItOrALevelDown(t *testing.T) {
+	root := t.TempDir()
+	// src holds a checkout, deep one a level further down, deeper one two
+	// levels down, thesis nothing; linked holds a link to a checkout.
+	mkdirs(t, root, "src/web/.git", "deep/group/api/.git", "deeper/a/b/c/.git", "thesis/chapters", "linked")
+	if err := os.Symlink(filepath.Join(root, "src/web"), filepath.Join(root, "linked/web")); err != nil {
+		t.Fatal(err)
+	}
+	f := &Finder{}
+	for dir, want := range map[string]bool{"src": true, "deep": true, "deeper": false, "thesis": false, "missing": false} {
+		if got := f.IsWorkspace(filepath.Join(root, dir)); got != want {
+			t.Errorf("IsWorkspace(%s) = %v, want %v", dir, got, want)
+		}
+	}
+	// A link is followed nowhere: it may lead to a network mount that hangs.
+	if f.holdsRepositories(filepath.Join(root, "linked")) || f.IsWorkspace(filepath.Join(root, "linked")) {
+		t.Error("a link to a checkout made a folder of projects")
+	}
+	// A folder of many folders is read only so far.
+	many := filepath.Join(root, "many")
+	for i := range 100 {
+		mkdirs(t, many, "f"+strconv.Itoa(i))
+	}
+	if n := len(folders(many, maxFolderDirs)); n != maxFolderDirs {
+		t.Errorf("read %d folders, want %d", n, maxFolderDirs)
+	}
+	if n := len(folders(many, maxDeepDirs)); n != maxDeepDirs {
+		t.Errorf("read %d folders a level down, want %d", n, maxDeepDirs)
 	}
 }

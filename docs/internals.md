@@ -23,7 +23,7 @@ that goes up, on I/O in the core layer, and on a folder that belongs to no layer
 | `internal/machine/procfs` | one read of the process table (`/proc` on Linux, sysctl and lsof on macOS, Toolhelp on Windows), the kernel's Unix socket table over netlink (sock_diag, Linux), and which server a socket file belongs to |
 | `internal/machine/zellij` | zellij's command line (`list-sessions`, `list-clients`, `delete-session`, rename) and its session files |
 | `internal/machine/lock`, `logfile` | the pass lock (`flock`, `LockFileEx` on Windows), the decision log |
-| `internal/machine/repo` | the git repository a directory is in, read from the file system without running git |
+| `internal/machine/repo` | the git repository a directory is in, and whether a folder is a folder of projects, read from the file system without running git |
 | `internal/machine/sqlite` | the rows of one table of an SQLite file, read-only and without SQLite: zellij 0.46's session index |
 | `internal/settings/config`, `protect` | settings and their paths on each system, the protected list |
 | `internal/engine/inspect` | the facts for every listed session, from one snapshot |
@@ -213,7 +213,7 @@ only the sessions nobody is attached to.
 In a session where a coding agent runs, `inspect` finds the agent under each pane, and takes each child of an agent's
 process for a command, with what runs under it, the newest first. A command works in the repository its processes name
 most in their command lines, and else in the one most of them run in; a tie among the named goes to the one of them the
-processes run in, else counts for none (`commandRepo`). A named path is an absolute or `~/` one within the command's
+processes run in, else counts for none (`commandPlace`). A named path is an absolute or `~/` one within the command's
 reach: under the home, under a directory one of its processes runs in, or beside the repository one runs in, unless that
 folder is right under the root (`/opt` holds Homebrew's prefix), and not in the home's hidden folders. A command line is
 read as commands, the shell's way (`commandPaths`): each one's first word is its program, no work, and so are what
@@ -226,7 +226,7 @@ settings folder is a tool's too, wherever it is kept (`CLAUDE_CONFIG_DIR`, `CODE
 status line and hooks run from there; one that holds the home or the folder the agent was started in holds projects, and
 is not left out. A path in a `bin` or `sbin` folder is a program's too (`python3 /opt/homebrew/bin/pytest`; Homebrew's
 prefix on Apple silicon is a git checkout), and so are the `bin` folders on a `PATH`; npm's `.bin` is in the project
-that installed it, and counts. It lists the repositories the commands work in, each with the start of its newest command
+that installed it, and counts. It lists the projects the commands work in, each with the start of its newest command
 there (`procfs.StartMarkOf`, the start the macOS and Windows readers give, or `stat` on Linux). A loop that starts a
 process every few seconds is one command that way, and so is a language server. An agent that starts itself again as its
 only child, as Gemini CLI does for more memory, works through that child. An agent is a program by its own name, or a
@@ -235,15 +235,29 @@ script an interpreter runs, by the script's file name or the npm package it is i
 argument, names nothing. `repo.Finder` walks up from a process's directory to a `.git`, without running git, counting a
 worktree as the repository it was made from, a bare repository's too (git gives a worktree's git folder a `commondir`
 file, and a submodule's none), and the home directory, also through a link, as no project; every folder a walk passes
-keeps its answer for the rest of the survey, so the files of one folder cost one walk. A pass keeps a book of what it
-settled on (`reaper/projects.go`, the `projects` state file), keyed by the server's pid and start and the name or id it
-started under, which a rename does not change: the repository of the newest command, when it started after the last one
-counted and ran in the same repository as that one, becomes the project, which `rename.Suggest` takes before any title;
-once commands settled one, moving it takes four in a row in one other repository (`leaveCount`), while the repository
-the agent was started in, which names the session until then, moves in two. The agent the book counted for speaks for
-the session while it runs, whatever starts in its other panes. The book keeps the project between commands, starts
-afresh for the next agent once that one ends, forgets it when no agent runs, and drops a session no pass has seen for a
-day.
+keeps its answer for the rest of the survey, so the files of one folder cost one walk.
+
+An agent started in a folder of projects (`workspaceOf`: the home, a folder named for holding them, `holderFolders`,
+or one with a repository in it or a level further down, `repo.Finder.IsWorkspace`) works outside any repository in a
+project folder: each path a command runs in or names stands for the first folder on the way down from there that is
+not a folder of projects itself (`workFolder`), and these are counted as repositories are (`pick`), so every folder of
+a project, however deep, stands for it. A path names its folder when it is one (`repo.Finder.IsDir`), else the one it
+is in. A hidden folder, one whose name begins with `_` and one named for what it holds (`partFolders`: `notes`,
+`output`...) met on the way are the folder of projects' own, and name nothing, and an agent started in a folder of its
+own has no such folders: they are its parts. `IsWorkspace` reads at most 64 folders of one and 16 of each of 16 a level
+down, and follows no link, which may lead to a network mount that hangs. A home reached through a link has two
+spellings, and a named path is tried under both (`below`). A project folder is called by its name, after the folder
+holding it too three levels or more down (`folderName`): its sighting carries that name, and the book keeps it with
+the project.
+
+A pass keeps a book of what it settled on (`reaper/projects.go`, the `projects` state file), keyed by the server's pid
+and start and the name or id it started under, which a rename does not change: the place of the newest command, a
+repository or a folder, when it started after the last one counted and ran in the same place as that one, becomes the
+project, which `rename.Suggest` takes before any title; once commands settled one, moving it takes four in a row in one
+other place (`leaveCount`), while the repository the agent was started in, which names the session until then, moves in
+two. The agent the book counted for speaks for the session while it runs, whatever starts in its other panes. The book
+keeps the project between commands, starts afresh for the next agent once that one ends, forgets it when no agent runs,
+and drops a session no pass has seen for a day.
 
 `rename.Suggest` looks at the focused pane first, then at the other panes that are still running. Once nobody is
 attached zellij marks no tab active, so a pass starts from the first tab's focused pane. A title with something to say
@@ -331,8 +345,8 @@ machine in `inspect` or `reaper`, a dashboard state, or an integration scenario.
 | Names | `internal/core/rename` | every kind of title, what says nothing, words in other writing systems, cuts at a word and by bytes, stamps, collision tails; fuzzing of names and tails |
 | Parsers | `internal/machine/zellij`, `internal/machine/logfile`, `internal/settings/config` | `list-sessions`, `list-clients`, metadata and layout files recorded from zellij 0.44.2 and 0.45.1 (`testdata/`), fuzzed from those, KDL strings, log lines, settings and their errors |
 | The kernel | `internal/machine/procfs` | `/proc` parsing on a fake tree, sock_diag against a real socket, matching a socket file to its server by start time |
-| Repositories | `internal/machine/repo` | checkouts, nested ones, worktrees, submodules, a home kept in git, a linked `.git` |
-| Facts | `internal/engine/inspect` | each kind of pane, a server's helpers, protected programs, the three sources of clients, renamed and exited sessions, on fake machines |
+| Repositories | `internal/machine/repo` | checkouts, nested ones, worktrees, submodules, a home kept in git, a linked `.git`, folders of projects |
+| Facts | `internal/engine/inspect` | each kind of pane, a server's helpers, protected programs, the three sources of clients, renamed and exited sessions, the project an agent's commands work in, a repository or a folder, on fake machines |
 | Passes | `internal/engine/reaper` | what is deleted and renamed, dry runs, force, the protected list, the lock, the log's exact lines |
 | Setup | `internal/engine/timers` | unit files, a fresh install, moving the shell scripts over, the timer's status, uninstall |
 | Dashboard | `internal/front/tui` | every state at five sizes in English and Korean, each frame exactly the terminal's size; every action |

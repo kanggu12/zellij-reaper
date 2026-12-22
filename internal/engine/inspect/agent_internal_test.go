@@ -66,8 +66,10 @@ func TestAnAgentWorksWhereItsNewestCommandsRun(t *testing.T) {
 	fp.Add(testutil.Proc{PID: 101, PPID: 100, Comm: "bash", Argv: []string{"-bash"}, Stdin: tty, Cwd: ws, Started: 2 * time.Second})
 	fp.Add(testutil.Proc{PID: 102, PPID: 101, Comm: "claude", Argv: []string{"claude"}, Stdin: tty, Cwd: ws, Started: 3 * time.Second})
 	// The agent's commands: one in web-app that runs go, a newer one in
-	// billing, the newest in a folder that is no repository, and one in
-	// docs-site that has ended and waits to be collected.
+	// billing, the newest in notes, a folder in no repository whose name only
+	// says what it holds, which is the folder of projects' own and no project
+	// (TestWorkFolder), and one in docs-site that has ended and waits to be
+	// collected.
 	fp.Add(testutil.Proc{PID: 110, PPID: 102, Comm: "bash", Argv: []string{"bash", "-c", "go test ./..."}, Cwd: filepath.Join(ws, "web-app/src"), Started: 50 * time.Second})
 	fp.Add(testutil.Proc{PID: 111, PPID: 110, Comm: "go", Argv: []string{"go", "test", "./..."}, Cwd: filepath.Join(ws, "web-app/src"), Started: 55 * time.Second})
 	fp.Add(testutil.Proc{PID: 112, PPID: 102, Comm: "bash", Argv: []string{"bash", "-c", "make"}, Cwd: filepath.Join(ws, "billing"), Started: 60 * time.Second})
@@ -79,7 +81,7 @@ func TestAnAgentWorksWhereItsNewestCommandsRun(t *testing.T) {
 	w := only(t, agentsAt(table, panes(table, 100, shellSet(nil)), []string{"claude", "codex"}, &repo.Finder{}, fp.Root))
 	// Each command counts from when it started: go under the one in web-app
 	// is part of it.
-	want := []Sighting{{filepath.Join(ws, "billing"), markOf(t, fp.Root, 112)}, {filepath.Join(ws, "web-app"), markOf(t, fp.Root, 110)}}
+	want := []Sighting{{Place: filepath.Join(ws, "billing"), Mark: markOf(t, fp.Root, 112)}, {Place: filepath.Join(ws, "web-app"), Mark: markOf(t, fp.Root, 110)}}
 	if w.Program != "claude" || w.Started != "" || !slices.Equal(w.Work, want) {
 		t.Errorf("agent work %+v, want claude, no start, %+v", w, want)
 	}
@@ -111,9 +113,9 @@ func TestACommandThatKeepsStartingProcessesIsOneCommand(t *testing.T) {
 	table := readTable(t, fp)
 	w := only(t, agentsAt(table, panes(table, 150, shellSet(nil)), []string{"claude"}, &repo.Finder{}, fp.Root))
 	want := []Sighting{
-		{filepath.Join(ws, "billing"), markOf(t, fp.Root, 180)},
-		{filepath.Join(ws, "docs-site"), markOf(t, fp.Root, 170)},
-		{filepath.Join(ws, "web-app"), markOf(t, fp.Root, 160)},
+		{Place: filepath.Join(ws, "billing"), Mark: markOf(t, fp.Root, 180)},
+		{Place: filepath.Join(ws, "docs-site"), Mark: markOf(t, fp.Root, 170)},
+		{Place: filepath.Join(ws, "web-app"), Mark: markOf(t, fp.Root, 160)},
 	}
 	if !slices.Equal(w.Work, want) {
 		t.Errorf("work %+v, want %+v", w.Work, want)
@@ -135,7 +137,7 @@ func TestABigOldCommandLeavesTheNewOnesSeen(t *testing.T) {
 	fp.Add(testutil.Proc{PID: 5000, PPID: 501, Comm: "bash", Argv: []string{"bash", "-c", "make"}, Cwd: filepath.Join(ws, "billing"), Started: 100 * time.Second})
 	table := readTable(t, fp)
 	w := only(t, agentsAt(table, panes(table, 500, shellSet(nil)), []string{"claude"}, &repo.Finder{}, fp.Root))
-	want := []Sighting{{filepath.Join(ws, "billing"), markOf(t, fp.Root, 5000)}, {filepath.Join(ws, "web-app"), markOf(t, fp.Root, 510)}}
+	want := []Sighting{{Place: filepath.Join(ws, "billing"), Mark: markOf(t, fp.Root, 5000)}, {Place: filepath.Join(ws, "web-app"), Mark: markOf(t, fp.Root, 510)}}
 	if !slices.Equal(w.Work, want) {
 		t.Errorf("work %+v, want %+v", w.Work, want)
 	}
@@ -155,7 +157,7 @@ func TestEndedChildrenLeaveTheCommandsSeen(t *testing.T) {
 	fp.Add(testutil.Proc{PID: 9000, PPID: 601, Comm: "bash", Argv: []string{"bash", "-c", "make"}, Cwd: filepath.Join(ws, "billing"), Started: 100 * time.Second})
 	table := readTable(t, fp)
 	w := only(t, agentsAt(table, panes(table, 600, shellSet(nil)), []string{"claude"}, &repo.Finder{}, fp.Root))
-	if len(w.Work) != 1 || w.Work[0].Repo != filepath.Join(ws, "billing") {
+	if len(w.Work) != 1 || w.Work[0].Place != filepath.Join(ws, "billing") {
 		t.Errorf("work %+v", w.Work)
 	}
 }
@@ -188,8 +190,8 @@ func TestEachPanesAgentIsSeenOnItsOwn(t *testing.T) {
 	table := readTable(t, fp)
 	got := agentsAt(table, panes(table, 300, shellSet(nil)), []string{"claude", "codex"}, &repo.Finder{}, fp.Root)
 	if len(got) != 2 ||
-		got[0].Program != "claude" || len(got[0].Work) != 1 || got[0].Work[0].Repo != filepath.Join(ws, "web-app") ||
-		got[1].Program != "codex" || len(got[1].Work) != 1 || got[1].Work[0].Repo != filepath.Join(ws, "billing") {
+		got[0].Program != "claude" || len(got[0].Work) != 1 || got[0].Work[0].Place != filepath.Join(ws, "web-app") ||
+		got[1].Program != "codex" || len(got[1].Work) != 1 || got[1].Work[0].Place != filepath.Join(ws, "billing") {
 		t.Errorf("agents %+v", got)
 	}
 }
@@ -207,7 +209,7 @@ func TestAnAgentStartedAgainUnderItselfWorksThroughItsChild(t *testing.T) {
 	fp.Add(testutil.Proc{PID: 411, PPID: 402, Comm: "bash", Argv: []string{"bash", "-c", "make"}, Cwd: filepath.Join(ws, "web-app"), Started: 60 * time.Second})
 	table := readTable(t, fp)
 	w := only(t, agentsAt(table, panes(table, 400, shellSet(nil)), []string{"claude", "gemini"}, &repo.Finder{}, fp.Root))
-	want := []Sighting{{filepath.Join(ws, "web-app"), markOf(t, fp.Root, 411)}, {filepath.Join(ws, "billing"), markOf(t, fp.Root, 410)}}
+	want := []Sighting{{Place: filepath.Join(ws, "web-app"), Mark: markOf(t, fp.Root, 411)}, {Place: filepath.Join(ws, "billing"), Mark: markOf(t, fp.Root, 410)}}
 	if w.Program != "gemini" || !slices.Equal(w.Work, want) {
 		t.Errorf("agent work %+v, want gemini, %+v", w, want)
 	}
@@ -221,7 +223,7 @@ func TestAnAgentStartedAgainUnderItselfWorksThroughItsChild(t *testing.T) {
 	fp.Add(testutil.Proc{PID: 451, PPID: 450, Comm: "bash", Argv: []string{"bash", "-c", "make"}, Cwd: filepath.Join(ws, "docs-site"), Started: 70 * time.Second})
 	fp.Add(testutil.Proc{PID: 452, PPID: 450, Comm: "claude", Argv: []string{"claude", "mcp", "serve"}, Cwd: ws, Started: 5 * time.Second})
 	table = readTable(t, fp)
-	if w := only(t, agentsAt(table, []Pane{{PID: 450}}, []string{"claude"}, &repo.Finder{}, fp.Root)); len(w.Work) != 1 || w.Work[0].Repo != filepath.Join(ws, "docs-site") {
+	if w := only(t, agentsAt(table, []Pane{{PID: 450}}, []string{"claude"}, &repo.Finder{}, fp.Root)); len(w.Work) != 1 || w.Work[0].Place != filepath.Join(ws, "docs-site") {
 		t.Errorf("an agent with its own name as a child: %+v", w)
 	}
 }
@@ -295,7 +297,7 @@ func TestACommandWorksWhereItsCommandLinePoints(t *testing.T) {
 	command(710, filepath.Join(ws, "billing"), 50*time.Second,
 		"source "+ws+"/.claude/shell-snapshots/s.sh && eval 'grep -rn foo "+webApp+"/src | head -5' < /dev/null && pwd -P >| /tmp/claude-1-cwd",
 		[]string{"grep", "-rn", "foo", webApp + "/src"}, []string{"head", "-5"})
-	if w := read(); len(w) != 1 || w[0].Repo != webApp {
+	if w := read(); len(w) != 1 || w[0].Place != webApp {
 		t.Errorf("a helper standing in billing: %+v", w)
 	}
 	fp.Remove(710)
@@ -303,7 +305,7 @@ func TestACommandWorksWhereItsCommandLinePoints(t *testing.T) {
 	fp.Remove(712)
 	// From a folder in no repository, a path in the home's own words.
 	command(720, ws, 60*time.Second, "make -C ~/docs-site/site")
-	if w := read(); len(w) != 1 || w[0].Repo != filepath.Join(ws, "docs-site") {
+	if w := read(); len(w) != 1 || w[0].Place != filepath.Join(ws, "docs-site") {
 		t.Errorf("a path under ~: %+v", w)
 	}
 	fp.Remove(720)
@@ -314,14 +316,14 @@ func TestACommandWorksWhereItsCommandLinePoints(t *testing.T) {
 		t.Errorf("two named once each: %+v", w)
 	}
 	command(740, filepath.Join(ws, "billing"), 80*time.Second, "cat "+ws+"/.claude/projects/notes/MEMORY.md")
-	if w := read(); len(w) != 1 || w[0].Repo != filepath.Join(ws, "billing") || w[0].Mark != markOf(t, fp.Root, 740) {
+	if w := read(); len(w) != 1 || w[0].Place != filepath.Join(ws, "billing") || w[0].Mark != markOf(t, fp.Root, 740) {
 		t.Errorf("two named, a tool's: %+v", w)
 	}
 	fp.Remove(730)
 	fp.Remove(740)
 	// Two named once each, from where one of them is: that one.
 	command(750, webApp, 90*time.Second, "diff "+webApp+"/a "+ws+"/billing/a")
-	if w := read(); len(w) != 1 || w[0].Repo != webApp {
+	if w := read(); len(w) != 1 || w[0].Place != webApp {
 		t.Errorf("two named, run in one: %+v", w)
 	}
 	fp.Remove(750)
@@ -334,7 +336,7 @@ func TestACommandWorksWhereItsCommandLinePoints(t *testing.T) {
 	}
 	command(760, webApp, 100*time.Second, "pytest -q tests/ && cmake -DCMAKE_PREFIX_PATH="+brew+" -S "+brew+"/share/x",
 		[]string{brew + "/opt/python@3.12/bin/python3.12", brew + "/bin/pytest", "-q", "tests/"})
-	if w := read(); len(w) != 1 || w[0].Repo != webApp {
+	if w := read(); len(w) != 1 || w[0].Place != webApp {
 		t.Errorf("a tool's checkout: %+v", w)
 	}
 	fp.Remove(760)
@@ -347,7 +349,7 @@ func TestACommandWorksWhereItsCommandLinePoints(t *testing.T) {
 	}
 	command(770, ws, 110*time.Second, "cat '"+ws+"/web-app x/a' '"+spaced+"/README'",
 		[]string{"cat", ws + "/web-app x/a", spaced + "/README"})
-	if w := read(); len(w) != 1 || w[0].Repo != spaced {
+	if w := read(); len(w) != 1 || w[0].Place != spaced {
 		t.Errorf("a path with a blank: %+v", w)
 	}
 }
@@ -562,13 +564,218 @@ func TestBesideARepositoryIsNotRightUnderTheRoot(t *testing.T) {
 	f := &repo.Finder{Home: "/nonexistent-home"}
 	procs := []*procfs.Proc{table.ByPID[900]}
 	// ws is deep: billing beside web-app counts, named once, and wins.
-	if got := commandRepo(table, procs, f, nil); got != filepath.Join(ws, "billing") {
+	if got, _ := commandPlace(table, procs, f, nil, ws); got != filepath.Join(ws, "billing") {
 		t.Errorf("beside a deep repository: %q", got)
 	}
 	for repo, want := range map[string]bool{"/opt/app": false, "/app": false, "/srv/projects/app": true, "/mnt/c/src/app": true} {
 		if parent, got := beside(repo); got != want || parent != filepath.Dir(repo) {
 			t.Errorf("beside %s: %q, %v", repo, parent, got)
 		}
+	}
+}
+
+// workspace makes a folder of projects, in no repository itself, as an agent
+// may be started in: office/handbook (a project with a build script, its
+// output, chapters and a scratch folder), office/clients (a folder holding a
+// repository, a plain folder and a client folder that holds a repository and
+// a plain folder), apps (a repository and a project beside it), src (named
+// for holding projects), notes (named for what it holds) and a README.
+func workspace(t *testing.T) string {
+	t.Helper()
+	ws := t.TempDir()
+	for _, d := range []string{"office/handbook/output", "office/handbook/_scratch", "office/handbook/chapters/intro",
+		"office/clients/old-site/.git", "office/clients/plans", "office/clients/acme/api/.git",
+		"office/clients/acme/browser", "apps/web/.git", "apps/notes-site/src", "src/tool-x", "notes", ".cache/x"} {
+		if err := os.MkdirAll(filepath.Join(ws, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, f := range []string{"README.md", "office/handbook/build.sh", "office/handbook/output/book.pdf",
+		"office/clients/STATUS.md", "notes/todo.md"} {
+		if err := os.WriteFile(filepath.Join(ws, f), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return ws
+}
+
+func TestWorkFolder(t *testing.T) {
+	ws := workspace(t)
+	in := func(rel string) string { return filepath.Join(ws, rel) }
+	f := &repo.Finder{Home: filepath.Dir(ws)}
+	handbook := in("office/handbook")
+	for _, c := range []struct {
+		what   string
+		path   string
+		folder string
+		name   string
+	}{
+		{"a file names its folder's project", in("office/handbook/build.sh"), handbook, "handbook"},
+		{"so does a folder of the project, however deep", in("office/handbook/chapters/intro"), handbook, "handbook"},
+		{"and a file not made yet", in("office/handbook/chapters/intro/new.md"), handbook, "handbook"},
+		{"and its output", in("office/handbook/output/book.pdf"), handbook, "handbook"},
+		{"and its scratch", in("office/handbook/_scratch/plan.md"), handbook, "handbook"},
+		{"the project itself", handbook, handbook, "handbook"},
+		{"a file in the start folder says nothing", in("README.md"), "", ""},
+		{"nor does the start folder", ws, "", ""},
+		{"nor a path elsewhere", "/etc/hosts", "", ""},
+		{"nor the folder above", filepath.Dir(ws), "", ""},
+		{"nor a hidden folder", in(".cache/x/y"), "", ""},
+		{"nor a folder named for what it holds", in("notes/todo.md"), "", ""},
+		{"nor a folder of projects: one with a repository in it", in("office/clients/STATUS.md"), "", ""},
+		{"or a level further down", in("office"), "", ""},
+		{"a plain folder in one is a project, three levels down after its parent", in("office/clients/plans/q1.md"), in("office/clients/plans"), "clients-plans"},
+		{"so is one in a client's folder", in("office/clients/acme/browser/index.html"), in("office/clients/acme/browser"), "acme-browser"},
+		{"one beside a repository, two levels down by its own name", in("apps/notes-site/src/main.go"), in("apps/notes-site"), "notes-site"},
+		{"a folder named for holding projects is gone through", in("src/tool-x/main.go"), in("src/tool-x"), "tool-x"},
+	} {
+		folder, name := workFolder(c.path, ws, f)
+		if folder != c.folder || name != c.name {
+			t.Errorf("%s: %q called %q, want %q called %q", c.what, folder, name, c.folder, c.name)
+		}
+	}
+}
+
+func TestOnlyAFolderOfProjectsHasProjectFolders(t *testing.T) {
+	ws := workspace(t)
+	home := t.TempDir()
+	for _, d := range []string{"thesis/chapters", "projects/game"} {
+		if err := os.MkdirAll(filepath.Join(home, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f := &repo.Finder{Home: home}
+	for _, c := range []struct {
+		what, start, started, want string
+	}{
+		{"one with a repository a level down", ws, "", ws},
+		{"the home directory", home, "", home},
+		{"one named for holding projects", filepath.Join(home, "projects"), "", filepath.Join(home, "projects")},
+		{"a project of its own is none: its folders are its parts", filepath.Join(home, "thesis"), "", ""},
+		{"and neither is one in a project", filepath.Join(ws, "office/handbook"), "", ""},
+		{"nor a repository", filepath.Join(ws, "apps/web"), filepath.Join(ws, "apps/web"), ""},
+		{"nor the root", "/", "", ""},
+		{"nor where no one can tell", "", "", ""},
+		{"nor a relative path", "relative/dir", "", ""},
+	} {
+		if got := workspaceOf(c.start, c.started, f); got != c.want {
+			t.Errorf("%s: %q, want %q", c.what, got, c.want)
+		}
+	}
+}
+
+func TestAHomeReachedThroughALinkIsOneHome(t *testing.T) {
+	homes := []string{"/data/me", "/home/me"}
+	for _, c := range []struct {
+		p, want string
+		ok      bool
+	}{
+		{"/data/me/work/office/x", "office/x", true},
+		{"/home/me/work/office/x", "office/x", true},
+		{"/home/me/work", "", false},
+		{"/home/me2/work/office", "", false},
+		{"/home/me/other/office", "", false},
+	} {
+		if got, ok := below(c.p, "/data/me/work", homes); got != c.want || ok != c.ok {
+			t.Errorf("below(%s) = %q, %v, want %q, %v", c.p, got, ok, c.want, c.ok)
+		}
+	}
+}
+
+func TestWhatAProjectFolderIsCalled(t *testing.T) {
+	for _, c := range []struct {
+		parts []string
+		want  string
+	}{
+		{[]string{"handbook"}, "handbook"},
+		{[]string{"office", "handbook"}, "handbook"},
+		{[]string{"office", "acme", "browser"}, "acme-browser"},
+		{[]string{"office", "src", "tool-x"}, "tool-x"},
+		{[]string{"office", "acme", "팀"}, "팀"},
+	} {
+		if got := folderName(c.parts); got != c.want {
+			t.Errorf("folderName(%q) = %q, want %q", c.parts, got, c.want)
+		}
+	}
+}
+
+func TestAnAgentOutsideAnyRepositoryWorksInAFolder(t *testing.T) {
+	ws := workspace(t)
+	handbook := filepath.Join(ws, "office/handbook")
+	plans := filepath.Join(ws, "office/clients/plans")
+	fp := testutil.NewFakeProc(t)
+	tty := testutil.TTY(t, t.TempDir(), "pane", time.Now())
+	fp.Add(testutil.Proc{PID: 950, PPID: 1, Comm: "zellij", Argv: []string{"zellij", "--server", "/tmp/w"}, Started: time.Second})
+	fp.Add(testutil.Proc{PID: 951, PPID: 950, Comm: "claude", Argv: []string{"claude"}, Stdin: tty, Cwd: ws, Started: 2 * time.Second})
+	read := func() []Sighting {
+		t.Helper()
+		table := readTable(t, fp)
+		return only(t, agentsAt(table, panes(table, 950, shellSet(nil)), []string{"claude"}, &repo.Finder{Home: filepath.Dir(ws)}, fp.Root)).Work
+	}
+	// A check run from the start folder on files of the handbook, in full, as
+	// Claude Code runs its commands: the handbook.
+	fp.Add(testutil.Proc{PID: 960, PPID: 951, Comm: "bash", Argv: []string{"/bin/bash", "-c",
+		"python3 " + handbook + "/check.py " + handbook + "/output/book.pdf"}, Cwd: ws, Started: 50 * time.Second})
+	if w := read(); len(w) != 1 || w[0].Place != handbook || w[0].Name != "handbook" || w[0].Mark != markOf(t, fp.Root, 960) {
+		t.Errorf("named in full: %+v", w)
+	}
+	fp.Remove(960)
+	// One that went there first: the folder its processes run in, from a
+	// folder of the project.
+	fp.Add(testutil.Proc{PID: 961, PPID: 951, Comm: "bash", Argv: []string{"/bin/bash", "-c", "cd chapters && ls"}, Cwd: handbook + "/chapters", Started: 60 * time.Second})
+	fp.Add(testutil.Proc{PID: 962, PPID: 961, Comm: "ls", Argv: []string{"ls"}, Cwd: handbook + "/chapters", Started: 60 * time.Second})
+	if w := read(); len(w) != 1 || w[0].Place != handbook {
+		t.Errorf("run there: %+v", w)
+	}
+	fp.Remove(961)
+	fp.Remove(962)
+	// A command that touches a repository is the repository's, whatever
+	// else it names.
+	web := filepath.Join(ws, "apps/web")
+	fp.Add(testutil.Proc{PID: 963, PPID: 951, Comm: "bash", Argv: []string{"/bin/bash", "-c", "cp " + handbook + "/output/book.pdf " + web + "/public/"}, Cwd: ws, Started: 70 * time.Second})
+	if w := read(); len(w) != 1 || w[0].Place != web || w[0].Name != "" {
+		t.Errorf("with a repository: %+v", w)
+	}
+	fp.Remove(963)
+	// Only files of the start folder, or of a tool's hidden one: nowhere.
+	fp.Add(testutil.Proc{PID: 964, PPID: 951, Comm: "bash", Argv: []string{"/bin/bash", "-c", "cat " + ws + "/README.md " + ws + "/.cache/x/y"}, Cwd: ws, Started: 80 * time.Second})
+	if w := read(); len(w) != 0 {
+		t.Errorf("the start folder's own: %+v", w)
+	}
+	fp.Remove(964)
+	// A helper standing in the handbook that names a file of plans in full
+	// works in plans, as with repositories.
+	fp.Add(testutil.Proc{PID: 965, PPID: 951, Comm: "bash", Argv: []string{"/bin/bash", "-c", "wc -l " + plans + "/q1.md"}, Cwd: handbook, Started: 90 * time.Second})
+	if w := read(); len(w) != 1 || w[0].Place != plans || w[0].Name != "clients-plans" {
+		t.Errorf("named from elsewhere: %+v", w)
+	}
+	fp.Remove(965)
+	// Two projects named once each: the one the command runs in, and from
+	// the start folder, neither.
+	fp.Add(testutil.Proc{PID: 966, PPID: 951, Comm: "bash", Argv: []string{"/bin/bash", "-c", "diff " + handbook + "/build.sh " + plans + "/q1.md"}, Cwd: handbook, Started: 100 * time.Second})
+	if w := read(); len(w) != 1 || w[0].Place != handbook {
+		t.Errorf("a tie, run in one: %+v", w)
+	}
+	fp.Remove(966)
+	fp.Add(testutil.Proc{PID: 967, PPID: 951, Comm: "bash", Argv: []string{"/bin/bash", "-c", "diff " + handbook + "/build.sh " + plans + "/q1.md"}, Cwd: ws, Started: 110 * time.Second})
+	if w := read(); len(w) != 0 {
+		t.Errorf("a tie, run in neither: %+v", w)
+	}
+}
+
+func TestAnAgentStartedInAFolderOfItsOwnNamesNoPartOfIt(t *testing.T) {
+	// An agent started in the handbook, a project kept out of git, works on
+	// the handbook as a whole: its chapters are no project of their own.
+	ws := workspace(t)
+	handbook := filepath.Join(ws, "office/handbook")
+	fp := testutil.NewFakeProc(t)
+	tty := testutil.TTY(t, t.TempDir(), "pane", time.Now())
+	fp.Add(testutil.Proc{PID: 970, PPID: 1, Comm: "zellij", Argv: []string{"zellij", "--server", "/tmp/h"}, Started: time.Second})
+	fp.Add(testutil.Proc{PID: 971, PPID: 970, Comm: "claude", Argv: []string{"claude"}, Stdin: tty, Cwd: handbook, Started: 2 * time.Second})
+	fp.Add(testutil.Proc{PID: 972, PPID: 971, Comm: "bash", Argv: []string{"/bin/bash", "-c", "ls " + handbook + "/chapters/intro"}, Cwd: handbook + "/chapters", Started: 50 * time.Second})
+	table := readTable(t, fp)
+	if w := only(t, agentsAt(table, panes(table, 970, shellSet(nil)), []string{"claude"}, &repo.Finder{Home: filepath.Dir(ws)}, fp.Root)); len(w.Work) != 0 {
+		t.Errorf("a part of its own folder: %+v", w.Work)
 	}
 }
 

@@ -50,8 +50,9 @@ type Env struct {
 	// QuietPath is the book of when a pass first found a session quiet, for
 	// sessions whose terminals cannot be read (see quiet.go).
 	QuietPath string
-	// ProjectsPath is the book of the repositories coding agents' sessions
-	// work in, which they are named after (see projects.go).
+	// ProjectsPath is the book of the projects coding agents' sessions work
+	// in, repositories or folders, which they are named after (see
+	// projects.go).
 	ProjectsPath string
 	// FormerPath is the book of the names each running session had, and
 	// RefusesFormerNames says the zellij on the PATH refuses a session such a

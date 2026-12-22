@@ -953,9 +953,30 @@ check "the session follows it back to web-app, as $third" listed "$third"
 case "$ver" in
   0.44.* | 0.45.*) check "the book learned that the session had web-app" grep -q '"web-app"' ~/.local/state/zellij-reaper/former ;;
 esac
+# Work in no repository: a folder in the folder of projects the agent was
+# started in is its project, and every folder in it, as output, stands for it.
+mkdir -p /srv/projects/team-handbook/output /srv/projects/clients/acme/.git /srv/projects/clients/plans/2027
+for i in 1 2 3 4; do
+  work /srv/projects/team-handbook/output
+  check "names pass $i in a folder in no repository renames nothing in vain" clean_names
+done
+check "the session follows it to the folder, by the folder's name" listed team-handbook
+check "and the book keeps what the folder is called" grep -q '"name":"team-handbook"' ~/.local/state/zellij-reaper/projects
+# A folder with a repository right in it holds projects, and is none.
+for _ in 1 2 3 4; do
+  work /srv/projects/clients
+  names
+done
+check "a folder of projects does not take the session" listed team-handbook
+# A plain folder in it is a project of its own.
+for _ in 1 2 3 4; do
+  work /srv/projects/clients/plans/2027
+  names
+done
+check "a plain folder in a folder of projects takes it" listed plans
 work stop
 kill "$client" 2>/dev/null
-for s in billing billing-2 web-app web-app-2 web-app-3; do
+for s in billing billing-2 web-app web-app-2 web-app-3 team-handbook plans; do
   $Z kill-session "$s" >/dev/null 2>&1
   $Z delete-session "$s" --force >/dev/null 2>&1
 done

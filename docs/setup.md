@@ -372,9 +372,10 @@ too, with `auto_rename` on or off.
 The name comes from the first of these that says something:
 
 1. **The project a coding agent works in.** In a session where a coding agent runs (`claude`, `codex`, `gemini`,
-   `aider`, `opencode`), the git repository its commands work in. A pass looks at the commands the agent is running at
-   that moment and counts the newest, if it started after the last one counted; once two counted in a row ran in the
-   same repository, that repository is the project, and leaving it takes four in a row in one other repository. A
+   `aider`, `opencode`), the git repository its commands work in, or outside any, a folder. A pass looks at the
+   commands the agent is running at that moment and counts the newest, if it started after the last one counted; once
+   two counted in a row ran in the same repository, that repository is the project, and leaving it takes four in a row
+   in one other repository. A
    command works in the repository its command line names, as a helper agent naming the files it works on in full does
    wherever it stands, and else in the one it runs in; one naming two repositories as often works in the one of them it
    runs in, or in neither. A path on a command line counts near the work: under your home directory, under the directory
@@ -386,8 +387,18 @@ The name comes from the first of these that says something:
    running, such as a dev server or a loop, counts once. A command that starts and ends between two passes is not seen,
    and between commands the name stays. An agent started inside a repository is named after it until two commands in a
    row settle a project, and another agent in its place starts afresh. A git worktree counts as the repository it was
-   made from, a bare repository's too. The agent's own title is the topic its conversation began with, which the work
-   moves on from. When the agent ends, the rules below name the session again.
+   made from, a bare repository's too. An agent started in a folder of projects, whose commands touch no repository,
+   works in the project folder they are in, counted as a repository is. A folder of projects is your home directory, a
+   folder named for holding them (`src`, `projects`, `Documents` and the like), or one with a repository in it or a
+   level further down. Going down from the agent's folder, the first folder that is not one is the project, and every
+   folder in it stands for it, as every folder of a repository does. A hidden folder, one whose name begins with `_`
+   and one named for what it holds (`notes`, `output`, `docs`, `scripts` and the like) met on the way are the folder of
+   projects' own, so work there names nothing, and so does work in a folder of projects itself. An agent started in a
+   folder of its own, such as a thesis kept out of git, works on all of it, and its folders name nothing. A project
+   folder is called by its name; three levels or more below the agent's folder, after the folder holding it too, as
+   `acme-browser`, unless that one is named for holding projects or the name has no English word. The agent's own
+   title is the topic its conversation began with, which the work moves on from. When the agent ends, the rules below
+   name the session again.
 2. **A pane's title**, the focused pane first, then the other panes still running. With nobody attached zellij marks no
    tab active, so that is the first tab's focused pane.
 3. **The directory and the program**, when the titles only name a program (`Claude Code`, `nvim`) or say nothing:
@@ -475,7 +486,7 @@ session you keep using once more a day, and `"time"` gives `web-app_1104-0931`, 
 | `~/.local/state/zellij-reaper/named`, `named.lock` | the list of given names: names a pass gave, so it can tell them from a name someone chose |
 | `~/.local/state/zellij-reaper/kept`, `kept.lock` | the list of kept names: names kept with the dashboard or `keep-name`, which no pass renames |
 | `~/.local/state/zellij-reaper/quiet` | when a pass first found each session quiet, for sessions whose terminals cannot be read (every session on Windows) |
-| `~/.local/state/zellij-reaper/projects` | the repository each coding agent's session works in, as passes settled it, which its name follows |
+| `~/.local/state/zellij-reaper/projects` | the project each coding agent's session works in, a repository or a folder, as passes settled it, which its name follows |
 | `~/.local/state/zellij-reaper/former` | the names each running session had, which zellij 0.44 and 0.45 refuse to give it again |
 | `~/.local/state/zellij-reaper/lock` | the pass lock |
 

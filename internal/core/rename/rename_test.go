@@ -152,6 +152,17 @@ func TestAnAgentsSessionIsNamedAfterItsProject(t *testing.T) {
 			t.Errorf("%q: %q", p, got)
 		}
 	}
+	// A folder in no repository goes by what it is called, its parent's
+	// name and its own, in the shape of every name.
+	in.Project, in.ProjectName = "/home/me/work/Acme/Browser", "Acme-Browser"
+	if got := Suggest(in, MaxBase); got != "acme-browser" {
+		t.Errorf("folder: %q", got)
+	}
+	// One whose name has no English word gives the title its turn too.
+	in.Project, in.ProjectName = "/home/me/work/팀", "팀"
+	if got := Suggest(in, MaxBase); got != "fix-the-login-bug" {
+		t.Errorf("folder with no English: %q", got)
+	}
 }
 
 func TestALaterPaneCanSayMore(t *testing.T) {

@@ -86,7 +86,7 @@ throwaway container.
 - **The rest goes after a wait you set:** 12 hours idle and 3 days exited by default, counted from the last input or
   output in any of its panes.
 - **Names that say what a session is.** With `auto_rename = true`, `brave-peach` becomes `fix-the-login-bug`, and a
-  coding agent's session takes the name of the repository it works in.
+  coding agent's session takes the name of the project it works in: its git repository, or outside one, its folder.
 - **It shows why.** `zellij-reaper plan` and the dashboard show every check with its evidence, and the log keeps one
   line per session.
 - **Light.** It runs as you, with no root and no network; a pass over 100 sessions takes about a tenth of a second.

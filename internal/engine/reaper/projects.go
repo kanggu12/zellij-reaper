@@ -10,8 +10,9 @@ import (
 	"github.com/kanggu12/zellij-reaper/internal/engine/inspect"
 )
 
-// A coding agent's session is named after the repository the agent works in
-// (inspect.AgentWork). One survey sees one moment: the agent may be between two
+// A coding agent's session is named after the project the agent works in
+// (inspect.AgentWork): a repository, or a folder in none. Below, "repository"
+// stands for either. One survey sees one moment: the agent may be between two
 // commands, or running one in a repository it only looks into. So a pass
 // settles on a repository only once the newest command it saw ran there twice
 // in a row, each time a command newer than the one before: an agent that goes
@@ -43,8 +44,13 @@ const projectTTL = 24 * time.Hour
 
 // projectEntry is what the book holds for one session.
 type projectEntry struct {
-	// Project is the repository settled on, which the session is named after.
+	// Project is the project settled on, a repository or a folder, which the
+	// session is named after.
 	Project string `json:"project,omitempty"`
+	// Name is what Project is called when it is a folder in no repository
+	// (inspect.Sighting.Name), "" for a repository: a book from before
+	// folders counted has none.
+	Name string `json:"name,omitempty"`
 	// Last is where the newest command counted ran, and Mark when it started:
 	// a later command counts only if it started after it.
 	Last string `json:"last,omitempty"`
@@ -149,34 +155,34 @@ func (b *projectBook) apply(sessions []inspect.Session, now time.Time) {
 		// same repository twice in a row settles it, four times to leave the
 		// project settled on.
 		if w := a.Work; len(w) > 0 && w[0].Mark > e.Mark {
-			if w[0].Repo == e.Last {
+			if w[0].Place == e.Last {
 				e.Count++
 			} else {
 				e.Count = 1
 			}
-			e.Last, e.Mark = w[0].Repo, w[0].Mark
+			e.Last, e.Mark = w[0].Place, w[0].Mark
 			need := settleCount
 			// Only a project commands settled takes four to leave.
 			if e.Settled && e.Project != e.Last {
 				need = leaveCount
 			}
 			if e.Count >= need {
-				e.Project, e.Settled = e.Last, true
+				e.Project, e.Settled, e.Name = e.Last, true, w[0].Name
 			}
 		}
 		// Nothing settled yet: an agent works where it was started.
 		if e.Project == "" && a.Started != "" {
-			e.Project = a.Started
+			e.Project, e.Name = a.Started, ""
 		}
 		e.Seen = now.Unix()
 		// A book whose sessions only aged is not written on every pass, but
 		// once an hour, so a session its passes keep seeing does not outlive
 		// projectTTL on disk.
-		if e.Project != before.Project || e.Settled != before.Settled || e.Last != before.Last || e.Mark != before.Mark || e.Count != before.Count || e.Agent != before.Agent || e.Seen-before.Seen > int64(time.Hour/time.Second) {
+		if e.Project != before.Project || e.Name != before.Name || e.Settled != before.Settled || e.Last != before.Last || e.Mark != before.Mark || e.Count != before.Count || e.Agent != before.Agent || e.Seen-before.Seen > int64(time.Hour/time.Second) {
 			b.changed = true
 		}
 		b.at[key] = e
-		s.Project = e.Project
+		s.Project, s.ProjectName = e.Project, e.Name
 	}
 	for k, e := range b.at {
 		if now.Sub(time.Unix(e.Seen, 0)) > projectTTL {

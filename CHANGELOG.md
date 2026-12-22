@@ -6,6 +6,22 @@ that only fixes raises the patch number. Each release's section here is its rele
 
 ## [Unreleased]
 
+A coding agent's session that works outside any git repository is named after the folder it works in.
+
+### Added
+
+- A coding agent started in a folder of projects, whose commands touch no repository, now works in the project folder
+  they are in, counted as a repository is. Such a session was named after the topic its agent's conversation began
+  with, or, while the agent's title named only the program or a topic with no English word in it, after the agent's
+  own folder and program, the same for every agent started there, as `work-claude` and `work-claude-2`. Now it is named
+  after its project folder, as `handbook`, or, three levels or more below the agent's folder, after the folder holding
+  it too, as `acme-browser`. A folder of projects is the home directory, a folder named for holding them (`src`,
+  `projects`, `Documents`), or one with a repository in it or a level further down. Going down from the agent's
+  folder, the first folder that is not one is the project, and every folder in it stands for it. A hidden folder, one
+  whose name begins with `_` and one named for what it holds (`notes`, `output`, `docs` and the like) met on the way
+  are the folder of projects' own, and name nothing. An agent started in a folder of its own, such as a thesis kept out
+  of git, works on all of it, and is named as before.
+
 ## [0.17.2] - 2026-12-22
 
 A session whose coding agent has quit is no longer kept for good: it waits like any other.

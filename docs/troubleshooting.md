@@ -80,12 +80,17 @@ since zellij then marks no tab active. When that title says nothing, the other r
 session where a coding agent runs is named after the git repository its newest commands work in, the one their command
 lines name or else the one they run in, once two that passes counted in a row worked there; moving it takes four in a
 row in one other repository. Before that, it is named after the repository the agent was started in, or as any other
-session when that is none. A path counts only near the work, under your home, where the command runs or beside its
-repository, and the programs a command runs are no work, so a tool's own checkout, such as Homebrew's on Apple silicon,
-names nothing. A command that starts and ends between two passes is not seen, and an agent that goes through many
-repositories, one command each, keeps its name. Give it a name with `r` or `zellij action rename-session`, and passes
-leave that name alone. To keep the name a running session has now, press `r`, then Tab and Enter. `auto_rename = false`
-turns renaming off.
+session when that is none. When the agent was started in a folder of projects (your home, `src`, `projects`, or one
+with a repository in it or a level down), work that touches no repository counts the same way for the first folder on
+the way down that is not one, and every folder in it, but not for a hidden folder, one beginning with `_` or one named
+for what it holds, such as `notes`, met on the way; three levels or more down it is called after the folder holding it
+too, as `acme-browser`. An agent started in a folder of its own, such as a thesis kept out of git, is named as any
+other session. A path counts only near the work, under your home, where the command runs or beside its repository, and
+the programs a command runs are no work, so a tool's own checkout, such as Homebrew's on Apple silicon, names nothing.
+A command that starts and ends between two passes is not seen, and an agent that goes through many repositories, one
+command each, keeps its name. Give it a name with `r` or `zellij action rename-session`, and passes leave that name
+alone. To keep the name a running session has now, press `r`, then Tab and Enter. `auto_rename = false` turns renaming
+off.
 
 ## A session's name never changes
 

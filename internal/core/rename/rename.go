@@ -1,5 +1,5 @@
 // Package rename makes a session's name from what the session shows: for a
-// coding agent's session, the repository the agent works in; else a pane's
+// coding agent's session, the project the agent works in; else a pane's
 // title with the terminal noise taken out, or, when no pane says what it is
 // about, the directory it works in and the program it runs. Names come out
 // short, lower case and stable: the same title gives the same name on every
@@ -63,13 +63,18 @@ type Input struct {
 	// Host is this machine's name: a prompt title from another machine
 	// (an ssh session) names that machine, and this one is not news.
 	Host string
-	// Project is the repository a coding agent in the session works in, as
-	// passes settled it; "" for a session with no agent, or none known yet.
+	// Project is the project a coding agent in the session works in, a
+	// repository or a folder in none, as passes settled it; "" for a session
+	// with no agent, or none known yet.
 	Project string
+	// ProjectName is what Project is called when it is a folder, which may
+	// take its parent's name too ("acme-browser"); "" for a repository,
+	// whose own name is its folder's.
+	ProjectName string
 }
 
-// Suggest picks a base name: the repository a coding agent in the session
-// works in; else the first title that says what the session is about; else the
+// Suggest picks a base name: the project a coding agent in the session works
+// in; else the first title that says what the session is about; else the
 // directory it works in with the program it runs; else "".
 func Suggest(in Input, maxBytes int) string {
 	// An agent's title is the topic its conversation began with, which the
@@ -77,7 +82,11 @@ func Suggest(in Input, maxBytes int) string {
 	// repository whose name has no English word in it says nothing here,
 	// and the title has its turn.
 	// A bare repository's folder ends in .git, which says nothing.
-	if w := normalize(strings.TrimSuffix(in.pathWord(in.Project), ".git")); w != "" {
+	project := strings.TrimSuffix(in.pathWord(in.Project), ".git")
+	if in.ProjectName != "" {
+		project = in.ProjectName
+	}
+	if w := normalize(project); w != "" {
 		return Fit(w, maxBytes)
 	}
 	program := ""
@@ -330,6 +339,10 @@ func dropMarks(s string) string {
 		return r
 	}, s)
 }
+
+// SaysSomething reports whether a name made from s keeps anything: whether s
+// has a word in English letters, which normalize keeps.
+func SaysSomething(s string) bool { return normalize(s) != "" }
 
 // normalize is the shape of every name: lower-case English letters and digits,
 // with one "-" between words, so a name types on any keyboard and needs no quotes

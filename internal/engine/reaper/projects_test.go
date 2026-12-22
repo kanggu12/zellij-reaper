@@ -251,8 +251,9 @@ func TestAnAgentStartedInAProjectIsNamedAfterItAtOnce(t *testing.T) {
 			t.Errorf("after %d back in billing: %q, want %q", i+1, got, want)
 		}
 	}
-	// A folder that is no repository says nothing: the session keeps the
-	// name it has from its folder and what it runs.
+	// Work in the folder the agent was started in, in no repository, says
+	// nothing: the session keeps the name it has from its folder and what it
+	// runs.
 	w = agentWorld(t, p.notes)
 	base := suggested(t, w)
 	command(w, 250, p.notes, 100*time.Second)
@@ -261,6 +262,96 @@ func TestAnAgentStartedInAProjectIsNamedAfterItAtOnce(t *testing.T) {
 	pass(t, w)
 	if got := suggested(t, w); got != base || base != "notes-htop" {
 		t.Errorf("no repository: %q, before %q", got, base)
+	}
+}
+
+func TestAnAgentWorkingInAFolderIsNamedAfterIt(t *testing.T) {
+	p := newProjects(t)
+	// Folders in no repository under where the agent was started, a folder
+	// of projects: a handbook, and a browser script in a client's folder,
+	// which holds the client's api checkout too.
+	handbook := filepath.Join(p.root, "handbook")
+	browser := filepath.Join(p.root, "clients", "acme", "browser")
+	for _, d := range []string{handbook, browser, filepath.Join(p.root, "clients", "acme", "api", ".git")} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w := agentWorld(t, p.root)
+	base := suggested(t, w)
+	// Two commands in a row in the handbook settle it, as for a repository.
+	for i := range 2 {
+		command(w, 260+i, handbook, time.Duration(100+100*i)*time.Second)
+		pass(t, w)
+		w.fp.Remove(260 + i)
+		want := base
+		if i == 1 {
+			want = "handbook"
+		}
+		if got := suggested(t, w); got != want {
+			t.Errorf("after %d in the handbook: %q, want %q", i+1, got, want)
+		}
+	}
+	// Four in the browser folder move it there, called with its parent's
+	// name: browser alone says less.
+	for i := range 4 {
+		command(w, 262+i, browser, time.Duration(300+100*i)*time.Second)
+		pass(t, w)
+		w.fp.Remove(262 + i)
+	}
+	if got := suggested(t, w); got != "acme-browser" {
+		t.Errorf("after four in the browser folder: %q", got)
+	}
+	// The book keeps the name with the folder, so a pass that sees no
+	// command names it the same.
+	pass(t, w)
+	if got := suggested(t, w); got != "acme-browser" {
+		t.Errorf("between commands: %q", got)
+	}
+	for _, e := range readBook(t, w).Sessions {
+		if e["project"] != browser || e["name"] != "acme-browser" {
+			t.Errorf("book entry %v", e)
+		}
+	}
+	// And four in a repository move it on, by the repository's own name.
+	for i := range 4 {
+		command(w, 266+i, p.billing, time.Duration(700+100*i)*time.Second)
+		pass(t, w)
+		w.fp.Remove(266 + i)
+	}
+	if got := suggested(t, w); got != "billing" {
+		t.Errorf("after four in billing: %q", got)
+	}
+	for _, e := range readBook(t, w).Sessions {
+		if _, ok := e["name"]; ok {
+			t.Errorf("a repository's entry has a name: %v", e)
+		}
+	}
+}
+
+func TestWorkInAFolderBreaksARowAsARepositoryDoes(t *testing.T) {
+	// A command in a project folder between two in a repository is work
+	// somewhere else, as one in another repository is: the two are not in a
+	// row, and settle nothing.
+	p := newProjects(t)
+	handbook := filepath.Join(p.root, "handbook")
+	if err := os.MkdirAll(handbook, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	w := agentWorld(t, p.root)
+	base := suggested(t, w)
+	for i, dir := range []string{p.webApp, handbook, p.webApp} {
+		command(w, 280+i, dir, time.Duration(100+100*i)*time.Second)
+		pass(t, w)
+		w.fp.Remove(280 + i)
+	}
+	if got := suggested(t, w); got != base {
+		t.Errorf("web-app, the handbook, web-app: %q, want %q", got, base)
+	}
+	command(w, 283, p.webApp, 400*time.Second)
+	pass(t, w)
+	if got := suggested(t, w); got != "web-app" {
+		t.Errorf("and web-app again: %q", got)
 	}
 }
 
