@@ -665,7 +665,8 @@ func TestOnlyAFolderOfProjectsHasProjectFolders(t *testing.T) {
 }
 
 func TestAHomeReachedThroughALinkIsOneHome(t *testing.T) {
-	homes := []string{"/data/me", "/home/me"}
+	// Spelled as the system does: a survey's paths are clean ones.
+	homes := []string{filepath.FromSlash("/data/me"), filepath.FromSlash("/home/me")}
 	for _, c := range []struct {
 		p, want string
 		ok      bool
@@ -676,7 +677,8 @@ func TestAHomeReachedThroughALinkIsOneHome(t *testing.T) {
 		{"/home/me2/work/office", "", false},
 		{"/home/me/other/office", "", false},
 	} {
-		if got, ok := below(c.p, "/data/me/work", homes); got != c.want || ok != c.ok {
+		got, ok := below(filepath.FromSlash(c.p), filepath.FromSlash("/data/me/work"), homes)
+		if got != filepath.FromSlash(c.want) || ok != c.ok {
 			t.Errorf("below(%s) = %q, %v, want %q, %v", c.p, got, ok, c.want, c.ok)
 		}
 	}
