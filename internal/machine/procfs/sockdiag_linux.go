@@ -4,8 +4,11 @@ import (
 	"encoding/binary"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"syscall"
+
+	"golang.org/x/sys/unix"
 )
 
 // netlink and sock_diag constants from <linux/netlink.h>, <linux/sock_diag.h>
@@ -120,6 +123,11 @@ func parseUnixDiag(b []byte) (UnixSocket, bool) {
 // FileID returns the inode and the device of a file in the encoding sock_diag
 // uses for UNIX_DIAG_VFS: the kernel's own dev_t (major << 20 | minor), which
 // differs from the glibc layout stat(2) returns.
+//
+// The device is the file system's, as sock_diag has it. stat gives another one
+// on btrfs, where each subvolume has a number of its own: every session would
+// then read as one whose server cannot be found, and every server as one whose
+// socket file is gone. The file's mount says which it is (mountDev).
 func FileID(path string) (ino, dev uint32, ok bool) {
 	info, err := os.Stat(path)
 	if err != nil {
@@ -130,7 +138,44 @@ func FileID(path string) (ino, dev uint32, ok bool) {
 		return 0, 0, false
 	}
 	// glibc's dev_t layout -> major and minor -> the kernel's 20-bit minor.
-	major := uint32((st.Dev>>8)&0xfff) | uint32((st.Dev>>32)&^0xfff)
-	minor := uint32(st.Dev&0xff) | uint32((st.Dev>>12)&^0xff)
+	major, minor := unix.Major(st.Dev), unix.Minor(st.Dev)
+	// Only a number the kernel made up, of major 0, can be a subvolume's.
+	if major == 0 {
+		if d, ok := mountDev(path); ok {
+			return uint32(st.Ino), d, true
+		}
+	}
 	return uint32(st.Ino), major<<20 | minor, true
+}
+
+// mountDev is the device of the file system a file is on, as its mount has it.
+// ok is false on a kernel before 5.8, which does not say what mount a file is
+// on, and when the list of mounts cannot be read.
+func mountDev(path string) (dev uint32, ok bool) {
+	var st unix.Statx_t
+	if unix.Statx(unix.AT_FDCWD, path, 0, unix.STATX_MNT_ID, &st) != nil || st.Mask&unix.STATX_MNT_ID == 0 {
+		return 0, false
+	}
+	raw, err := os.ReadFile("/proc/self/mountinfo")
+	if err != nil {
+		return 0, false
+	}
+	return devOfMount(string(raw), st.Mnt_id)
+}
+
+// devOfMount finds a mount in mountinfo (proc_pid_mountinfo(5)): a line begins
+// with the mount's id, its parent's and the device, "36 35 0:33".
+func devOfMount(mountinfo string, id uint64) (dev uint32, ok bool) {
+	want := strconv.FormatUint(id, 10)
+	for _, line := range strings.Split(mountinfo, "\n") {
+		f := strings.Fields(line)
+		if len(f) < 3 || f[0] != want {
+			continue
+		}
+		major, minor, _ := strings.Cut(f[2], ":")
+		ma, err1 := strconv.ParseUint(major, 10, 12)
+		mi, err2 := strconv.ParseUint(minor, 10, 20)
+		return uint32(ma)<<20 | uint32(mi), err1 == nil && err2 == nil
+	}
+	return 0, false
 }
