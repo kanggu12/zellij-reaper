@@ -96,7 +96,7 @@ dashboard's detail panel marks with ✗.
 | `no-server` | no server process serves its socket | `SKIP server PID not found` |
 | `attached` | a client is attached | `SKIP client attached (1 client(s) attached)` |
 | `attach-unknown` | whether one is attached cannot be told | `SKIP attach-check uncertain (...)` |
-| `no-panes` | the server has no pane processes: it is starting or stopping, or all its panes hold commands that ended; once that has lasted `idle_after`, the session is `idle-old` | `SKIP server has no pane processes (transient)` |
+| `no-panes` | the server has no pane processes: it is starting or stopping, or all its panes hold commands that ended; on Linux, once that has lasted `idle_after`, the session is `idle-old` | `SKIP server has no pane processes (transient)` |
 | `busy` | a pane runs anything but a shell at its prompt | `SKIP running in a pane: htop` |
 | `idle-recent` | idle for less than `idle_after` | `SKIP IDLE for 12m, reaped after 1h` |
 | `idle-old` | idle `idle_after` or more: **deleted** | `REAP IDLE, 2h 14m since last activity` |
@@ -154,10 +154,11 @@ dashboard's detail panel marks with ✗.
   rewrites them too when it is asked for the sessions, as every pass asks: a pass notes when it asked, and those writes
   count for nothing. Other questions, such as `zellij list-sessions`, `plan` or an open dashboard, start the wait over.
   The files alone do not change when a pane prints. The first quiet pass is kept in the state directory (`quiet`), and
-  such a session can go up to one interval late. So can one whose commands have all ended: zellij keeps an ended
-  command's pane, with no process and no terminal, until a key is pressed in it. zellij 0.43 rewrites a session's files
-  every second, so there such a session stays. All of these are times on the system's clock: one set forward, as a
-  machine without a battery clock does once it reaches a time server, makes every session look that much older.
+  such a session can go up to one interval late. So can one whose commands have all ended, on Linux: zellij keeps an
+  ended command's pane, with no process, until a key is pressed in it, and lets go of its terminal once nothing has it
+  open. A job the command left behind has, and keeps the session. zellij 0.43 rewrites a session's files every second,
+  so there such a session stays. All of these are times on the system's clock: one set forward, as a machine without a
+  battery clock does once it reaches a time server, makes every session look that much older.
 - **Attached clients** come from the kernel's socket table on Linux: each connection a server accepted, with its other
   end still open, is one client. When the table cannot tell, and always on macOS and Windows, `zellij action list-clients` asks the server itself, and when the
   server does not answer, the count zellij writes to its metadata file can add a client. Browser clients (zellij's web
@@ -165,11 +166,13 @@ dashboard's detail panel marks with ✗.
 - **Busy panes.** Each pane is a child process of the session's server with a controlling terminal; a server's other
   children, like the `ps` zellij runs to save its layouts, are not panes. A pane is at a prompt when it is a known shell
   (`bash`, `zsh`, `fish`, `nu`, `pwsh`, `cmd` and others, plus `shells`), started without a script, with no child
-  process. On Windows the console host each pane runs behind is not a pane. A command in
-  the foreground or the background, or a program the pane runs itself (`zellij run`, a command pane from a layout), makes
-  it busy, and so does a job with its input redirected (`nohup`). A job whose own shell has ended, as one started with
-  `(command &)` has, is no longer under the pane, though it keeps the pane's terminal: it does not make the pane busy,
-  since prompt themes leave helpers of theirs the same way. What it prints still counts as use.
+  process. On Windows the console host each pane runs behind is not a pane. A command in the foreground or the
+  background, or a program the pane runs itself (`zellij run`, a command pane from a layout), makes it busy, and so does
+  a job with its input redirected (`nohup`). A job whose own shell has ended, as one started with `(command &)` has, is
+  no longer under the pane, though it keeps the pane's terminal: it does not make the pane busy, since prompt themes
+  leave helpers of theirs the same way. What it prints still counts as use. Where `/proc` hides other users' processes
+  (`hidepid`), a program run with `sudo` is told by the kernel's list of the shell's children, and the pane is busy with
+  `another user's program`.
 - **Protected programs** are looked for in every process under the server. The saved layout counts only where the
   processes cannot tell: when no pane process is in sight or no pane states can be read, or while zellij holds a
   command pane that waits to run, before its first run or again after its program ended, which leaves no process to

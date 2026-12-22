@@ -167,6 +167,16 @@ pass on, and every pane has one, whatever its input was pointed at afterwards: `
 </dev/null` in a command pane are real jobs and stay panes. So a child with no controlling terminal and no terminal for
 input is left out.
 
+A `/proc` mounted with `hidepid` shows a user their own processes only. `sudo make` at a prompt is then a shell with no
+child in sight. The kernel still lists the child's number among its parent's (`/proc/<pid>/task/*/children`), so where
+process 1 is not in sight, each shell's list and the server's are read too (`procfs.Table.HiddenChild`).
+
+A command pane whose command ended has no process at all, and a server with no child looks the same while it starts.
+What tells a session where nothing runs any more is that the server has no child and holds no terminal's master end
+(`procfs.Table.HoldsTerminal`), pass after pass for the whole wait: it holds one for as long as anything has the pane
+open, a job the command left behind under process 1 among them (measured on 0.43.1, 0.44.3 and 0.45.1). Only Linux tells
+which files a process holds that cheaply, so elsewhere such a session stays.
+
 ### zellij's directories
 
 zellij 0.44 moved its socket and data directories from a version-named one (`0.43.1`) to `contract_version_1`. The

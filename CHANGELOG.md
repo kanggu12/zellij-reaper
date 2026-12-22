@@ -8,7 +8,7 @@ that only fixes raises the patch number. Each release's section here is its rele
 
 ## [0.18.1] - 2026-12-22
 
-A final review of the whole program: two ways a session at work could be deleted are closed, idle sessions on Windows go
+A final review of the whole program: three ways a session at work could be deleted are closed, idle sessions on Windows go
 after their wait, and names come out right in more places.
 
 ### Fixed
@@ -22,11 +22,13 @@ after their wait, and names come out right in more places.
   a pass asks it for the sessions. A pass now tells those writes from a client's.
 - A session deleted and made again under its name while a pass ran could be deleted with the job in it. Right before a
   delete or a rename, a pass now looks whether the name still leads to the session it judged.
+- On a machine that hides other users' processes (`/proc` mounted with `hidepid`), a session where a program run with
+  `sudo` was at work looked idle, and could be deleted with it. It is now busy with `another user's program`.
 - With zellij's sockets on btrfs, a renamed session was kept for good as `server not found`, and
   `recover --aggressive` took every server for one whose socket file is gone, and could stop idle ones.
-- A session whose only panes hold commands that ended was kept for good as `starting or stopping`. It now waits
-  `idle_after` like one at a prompt, and `plan` says `nothing runs in it` until then. Where zellij rewrites a
-  session's files all the time, as 0.43 does, nothing tells when such a session was last used, and it stays.
+- On Linux, a session whose only panes hold commands that ended was kept for good as `starting or stopping`. It now
+  waits `idle_after` like one at a prompt, and `plan` says `nothing runs in it` until then. One whose command left a job
+  behind that still has the pane open stays, and so does any with zellij 0.43, which does not tell when it was last used.
 - A coding agent's session could be named after a folder that is not there: one on a server a command reached with `ssh`,
   in a container, deleted since, or spelled with a shell variable (`$d/notes.md` gave `d`). Only a folder that exists
   names a session.
@@ -35,8 +37,8 @@ after their wait, and names come out right in more places.
 - Folders that toolchains keep in the home directory, such as `~/go` and `~/Library`, name nothing.
 - A repository cloned into a part of a project kept out of git (`vendor`, `_scratch`, `node_modules`) no longer makes the
   project a folder of projects, which named the session after one of its folders.
-- Whether a folder is a folder of projects no longer turns with how many others are in it: past 16, a new folder could
-  rename a session.
+- Whether a folder is a folder of projects turned with how many others were in it, and with the order the file system
+  listed them in: past 16, a new folder could rename a session. Now the first 64 by name are looked at.
 - A project folder whose name is too long together with its parent's goes by its own name. The parent's alone was left,
   the same for each of its folders.
 - A look for repositories no longer enters a network drive mounted in a folder of projects: one whose server does not
