@@ -8,8 +8,8 @@ that only fixes raises the patch number. Each release's section here is its rele
 
 ## [0.18.1] - 2026-12-22
 
-A final review of the whole program: three ways a session at work could be deleted are closed, idle sessions on Windows go
-after their wait, and names come out right in more places.
+A final review of the whole program: four ways a session at work could be deleted are closed, idle sessions on Windows
+go after their wait, and names come out right in more places.
 
 ### Fixed
 
@@ -18,25 +18,28 @@ after their wait, and names come out right in more places.
   judged, and the delete, which goes by name, ended the other. Now a session is judged by the server in the directory
   zellij lists the sessions from.
 - On Windows an idle session was never deleted unless `idle_after` was shorter than the time between passes, and with
-  the default 12 hours none was: idle time counts there from the session's files, and zellij writes them anew whenever
-  a pass asks it for the sessions. A pass now tells those writes from a client's.
+  the default 12 hours none was: idle time counts there from the session's files, and zellij writes them anew whenever a
+  pass asks it for the sessions. A pass now tells those writes from a client's.
 - A session deleted and made again under its name while a pass ran could be deleted with the job in it. Right before a
   delete or a rename, a pass now looks whether the name still leads to the session it judged.
 - On a machine that hides other users' processes (`/proc` mounted with `hidepid`), a session where a program run with
   `sudo` was at work looked idle, and could be deleted with it. It is now busy with `another user's program`.
-- With zellij's sockets on btrfs, a renamed session was kept for good as `server not found`, and
-  `recover --aggressive` took every server for one whose socket file is gone, and could stop idle ones.
+- On Linux, what a job prints that a pane's command left behind when it ended counts as a use of the session. It did not
+  when another pane's shell had been idle, and the session could be deleted with the job at work.
+- With zellij's sockets on btrfs, a renamed session was kept for good as `server not found`, and `recover --aggressive`
+  took every server for one whose socket file is gone, and could stop idle ones.
 - On Linux, a session whose only panes hold commands that ended was kept for good as `starting or stopping`. It now
   waits `idle_after` like one at a prompt, and `plan` says `nothing runs in it` until then. One whose command left a job
-  behind that still has the pane open stays, and so does any with zellij 0.43, which does not tell when it was last used.
-- A coding agent's session could be named after a folder that is not there: one on a server a command reached with `ssh`,
-  in a container, deleted since, or spelled with a shell variable (`$d/notes.md` gave `d`). Only a folder that exists
-  names a session.
+  behind that still has the pane open stays, and so does any with zellij 0.43, which does not tell when it was last
+  used.
+- A coding agent's session could be named after a folder that is not there: one on a server a command reached with
+  `ssh`, in a container, deleted since, or spelled with a shell variable (`$d/notes.md` gave `d`). Only a folder that
+  exists names a session.
 - A folder named for what it holds or for holding projects is told with a number before it too: `6-backup` names
   nothing, and `2-projects` is gone through.
 - Folders that toolchains keep in the home directory, such as `~/go` and `~/Library`, name nothing.
-- A repository cloned into a part of a project kept out of git (`vendor`, `_scratch`, `node_modules`) no longer makes the
-  project a folder of projects, which named the session after one of its folders.
+- A repository cloned into a part of a project kept out of git (`vendor`, `_scratch`, `node_modules`) no longer makes
+  the project a folder of projects, which named the session after one of its folders.
 - Whether a folder is a folder of projects turned with how many others were in it, and with the order the file system
   listed them in: past 16, a new folder could rename a session. Now the first 64 by name are looked at.
 - A project folder whose name is too long together with its parent's goes by its own name. The parent's alone was left,

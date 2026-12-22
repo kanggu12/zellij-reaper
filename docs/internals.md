@@ -90,6 +90,10 @@ reads the time of `session-metadata.kdl` before it asks anything: a write no lat
 was done is that pass's, and any later one is a use, which starts the wait over. The saved layout does not count: zellij
 saves it up to a minute after a pass asked.
 
+Which terminals are the session's is read from its panes' processes, and on Linux also from the server, which holds the
+master end of each (`/proc/<pid>/fdinfo` has its number): a job that a pane's command left behind when it ended still
+prints there, and no pane has a process to show it.
+
 ### Attached clients
 
 <picture>
@@ -173,7 +177,7 @@ process 1 is not in sight, each shell's list and the server's are read too (`pro
 
 A command pane whose command ended has no process at all, and a server with no child looks the same while it starts.
 What tells a session where nothing runs any more is that the server has no child and holds no terminal's master end
-(`procfs.Table.HoldsTerminal`), pass after pass for the whole wait: it holds one for as long as anything has the pane
+(`procfs.Table.Terminals`), pass after pass for the whole wait: it holds one for as long as anything has the pane
 open, a job the command left behind under process 1 among them (measured on 0.43.1, 0.44.3 and 0.45.1). Only Linux tells
 which files a process holds that cheaply, so elsewhere such a session stays.
 
