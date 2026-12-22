@@ -84,7 +84,13 @@ func Suggest(in Input, maxBytes int) string {
 	// A bare repository's folder ends in .git, which says nothing.
 	project := strings.TrimSuffix(in.pathWord(in.Project), ".git")
 	if in.ProjectName != "" {
+		// With its parent's name a folder's may be too long, and what a cut
+		// takes first is the folder's own: then that one goes alone.
+		own := project
 		project = in.ProjectName
+		if len(normalize(project)) > fitLimit(maxBytes) && SaysSomething(own) {
+			project = own
+		}
 	}
 	if w := normalize(project); w != "" {
 		return Fit(w, maxBytes)
@@ -389,15 +395,17 @@ func normalize(s string) string {
 // isWordRune reports whether a rune is part of a word.
 func isWordRune(r rune) bool { return unicode.IsLetter(r) || unicode.IsNumber(r) }
 
+// fitLimit is the longest name Fit leaves whole.
+func fitLimit(maxBytes int) int { return max(0, min(maxBytes, MaxBase, MaxWidth)) }
+
 // Fit cuts a name to MaxWidth characters and maxBytes bytes, at a word boundary
 // when one leaves something to read. A name is English, one byte to a character;
 // anything else is still cut between two characters.
 func Fit(s string, maxBytes int) string {
-	limit := min(maxBytes, MaxBase, MaxWidth)
+	limit := fitLimit(maxBytes)
 	if len(s) <= limit {
 		return s
 	}
-	limit = max(limit, 0)
 	for limit > 0 && !utf8.RuneStart(s[limit]) {
 		limit--
 	}

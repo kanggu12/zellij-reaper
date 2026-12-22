@@ -25,9 +25,12 @@ type Finder struct {
 	home map[string]bool
 	// dirs holds, for each path asked about, whether it is a directory.
 	dirs map[string]bool
-	// holds holds, for each folder asked about, whether a repository is
-	// right in it; spaces, whether it is a folder of projects (IsWorkspace).
-	holds, spaces map[string]bool
+	// spaces holds, for each folder asked about, whether it is a folder of
+	// projects (IsWorkspace).
+	spaces map[string]bool
+	// away holds the mount points no look goes into (awayMounts), nil until
+	// one is made.
+	away map[string]bool
 }
 
 // IsDir reports whether p is a directory, as one look for the whole survey: a
@@ -43,89 +46,6 @@ func (f *Finder) IsDir(p string) bool {
 	d := err == nil && info.IsDir()
 	f.dirs[p] = d
 	return d
-}
-
-// maxFolderEntries bounds how many entries of a folder a look reads, and
-// maxFolderDirs how many of its folders it looks into, maxDeepDirs a level
-// further down: a folder of projects shows itself in its first few, and one
-// that holds a million files, or sits on a slow drive (a Windows drive under
-// WSL), must not take the pass's time.
-const (
-	maxFolderEntries = 256
-	maxFolderDirs    = 64
-	maxDeepDirs      = 16
-)
-
-// folders lists the folders right in dir, at most most of them. A link is
-// left out, followed nowhere: it may lead to another disk, a network mount
-// that hangs. The entries' types come with the listing, so nothing here stats
-// an entry.
-func folders(dir string, most int) []string {
-	d, err := os.Open(dir)
-	if err != nil {
-		return nil
-	}
-	entries, _ := d.ReadDir(maxFolderEntries)
-	d.Close()
-	var out []string
-	for _, e := range entries {
-		if len(out) == most {
-			break
-		}
-		if e.IsDir() {
-			out = append(out, filepath.Join(dir, e.Name()))
-		}
-	}
-	return out
-}
-
-// holdsRepositories reports whether a repository is right in dir, as one of
-// its folders: dir is then a folder of projects (~/src, ~/work), not one.
-func (f *Finder) holdsRepositories(dir string) bool {
-	if f.holds == nil {
-		f.holds = map[string]bool{}
-	}
-	if h, ok := f.holds[dir]; ok {
-		return h
-	}
-	h := false
-	for _, sub := range folders(dir, maxFolderDirs) {
-		if _, ok := topOf(sub); ok {
-			h = true
-			break
-		}
-	}
-	f.holds[dir] = h
-	return h
-}
-
-// IsWorkspace reports whether dir is a folder of projects: a repository is
-// right in it, or one level further down (~/work/clients/acme). An agent
-// started in one is pointed at many things, and what it works on is one of
-// them; one started in a folder that is not, such as a thesis kept out of git,
-// works on that folder as a whole. The look a level down reads maxDeepDirs
-// folders of maxDeepDirs folders at most.
-func (f *Finder) IsWorkspace(dir string) bool {
-	if f.spaces == nil {
-		f.spaces = map[string]bool{}
-	}
-	if w, ok := f.spaces[dir]; ok {
-		return w
-	}
-	w := f.holdsRepositories(dir)
-	for _, sub := range folders(dir, maxDeepDirs) {
-		if w {
-			break
-		}
-		for _, deep := range folders(sub, maxDeepDirs) {
-			if _, ok := topOf(deep); ok {
-				w = true
-				break
-			}
-		}
-	}
-	f.spaces[dir] = w
-	return w
 }
 
 // homes is the home directory as given and as its links resolve, worked out

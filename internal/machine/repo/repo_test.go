@@ -184,62 +184,123 @@ func TestAHomeReachedThroughALinkIsNoProjectEither(t *testing.T) {
 	}
 }
 
-func TestAFolderWithARepositoryRightInItHoldsProjects(t *testing.T) {
+func TestALookIsRememberedForOneSurvey(t *testing.T) {
 	root := t.TempDir()
-	// src holds a checkout, wt a worktree (a .git file), deep a checkout one
-	// level further down, plain nothing.
-	mkdirs(t, root, "src/web/.git", "wt/app", "deep/group/api/.git", "plain/notes")
-	write(t, root, "wt/app/.git", "gitdir: /elsewhere/.git/worktrees/app\n")
+	mkdirs(t, root, "plain/chapters")
 	write(t, root, "plain/README.md", "")
 	f := &Finder{}
-	for dir, want := range map[string]bool{"src": true, "wt": true, "deep": false, "deep/group": true, "plain": false, "missing": false} {
-		if got := f.holdsRepositories(filepath.Join(root, dir)); got != want {
-			t.Errorf("holdsRepositories(%s) = %v, want %v", dir, got, want)
-		}
-	}
 	// A file is no directory, and neither is what is not there.
 	for p, want := range map[string]bool{"plain": true, "plain/README.md": false, "missing": false} {
 		if got := f.IsDir(filepath.Join(root, p)); got != want {
 			t.Errorf("IsDir(%s) = %v, want %v", p, got, want)
 		}
 	}
-	// One look per survey: a folder that gains a checkout keeps its answer.
+	// A folder that gains a checkout keeps its answer until the next survey.
+	if f.IsWorkspace(filepath.Join(root, "plain")) {
+		t.Error("a plain folder is a folder of projects")
+	}
 	mkdirs(t, root, "plain/new/.git")
-	if f.holdsRepositories(filepath.Join(root, "plain")) {
+	if f.IsWorkspace(filepath.Join(root, "plain")) {
 		t.Error("asked again in the same survey, the answer changed")
 	}
-	if !(&Finder{}).holdsRepositories(filepath.Join(root, "plain")) {
+	if !(&Finder{}).IsWorkspace(filepath.Join(root, "plain")) {
 		t.Error("a new survey does not see the new checkout")
 	}
 }
 
 func TestAFolderOfProjectsHasARepositoryInItOrALevelDown(t *testing.T) {
 	root := t.TempDir()
-	// src holds a checkout, deep one a level further down, deeper one two
-	// levels down, thesis nothing; linked holds a link to a checkout.
-	mkdirs(t, root, "src/web/.git", "deep/group/api/.git", "deeper/a/b/c/.git", "thesis/chapters", "linked")
+	// src holds a checkout, wt a worktree (a .git file), deep a checkout one
+	// level further down, deeper one two levels down, thesis nothing; linked
+	// holds a link to a checkout.
+	mkdirs(t, root, "src/web/.git", "wt/app", "deep/group/api/.git", "deeper/a/b/c/.git", "thesis/chapters", "linked")
+	write(t, root, "wt/app/.git", "gitdir: /elsewhere/.git/worktrees/app\n")
+	// A link is followed nowhere: it may lead to a network mount that hangs.
 	if err := os.Symlink(filepath.Join(root, "src/web"), filepath.Join(root, "linked/web")); err != nil {
-		t.Fatal(err)
+		// Windows makes links only for an administrator or in developer mode.
+		t.Logf("cannot make a link here: %v", err)
 	}
 	f := &Finder{}
-	for dir, want := range map[string]bool{"src": true, "deep": true, "deeper": false, "thesis": false, "missing": false} {
+	for dir, want := range map[string]bool{"src": true, "wt": true, "deep": true, "deep/group": true, "deeper": false,
+		"thesis": false, "linked": false, "missing": false} {
 		if got := f.IsWorkspace(filepath.Join(root, dir)); got != want {
 			t.Errorf("IsWorkspace(%s) = %v, want %v", dir, got, want)
 		}
 	}
-	// A link is followed nowhere: it may lead to a network mount that hangs.
-	if f.holdsRepositories(filepath.Join(root, "linked")) || f.IsWorkspace(filepath.Join(root, "linked")) {
-		t.Error("a link to a checkout made a folder of projects")
+}
+
+func TestACloneInAPartOfAProjectMakesItNoFolderOfProjects(t *testing.T) {
+	// A project kept out of git that someone cloned a library into, to read
+	// or to build with.
+	for _, part := range []string{".cache", "_scratch", "vendor", "node_modules", "tmp", "3-tools"} {
+		root := t.TempDir()
+		mkdirs(t, root, part+"/lib-x/.git", "chapters")
+		if (&Finder{}).IsWorkspace(root) {
+			t.Errorf("a clone in %s made the project a folder of projects", part)
+		}
 	}
-	// A folder of many folders is read only so far.
-	many := filepath.Join(root, "many")
+	// The part itself a checkout.
+	root := t.TempDir()
+	mkdirs(t, root, "_wiki/.git", "chapters")
+	if (&Finder{}).IsWorkspace(root) {
+		t.Error("a checkout named as a part made the project a folder of projects")
+	}
+}
+
+func TestAFolderOfManyFoldersStaysAFolderOfProjects(t *testing.T) {
+	// One client's folder holds a repository, and more clients come: the
+	// answer must not turn with how many there are, nor with the order the
+	// file system lists them in.
+	for _, n := range []int{0, 15, 16, 17, 40, maxFolderDirs - 1} {
+		root := t.TempDir()
+		mkdirs(t, root, "acme/api/.git")
+		for i := range n {
+			mkdirs(t, root, "client-"+strconv.Itoa(i)+"/plans")
+		}
+		if !(&Finder{}).IsWorkspace(root) {
+			t.Errorf("with %d folders beside it, a client's repository is not seen", n)
+		}
+	}
+	// A folder of more folders is read only so far, always the same ones.
+	many := t.TempDir()
 	for i := range 100 {
-		mkdirs(t, many, "f"+strconv.Itoa(i))
+		mkdirs(t, many, "f"+strconv.Itoa(100+i))
 	}
-	if n := len(folders(many, maxFolderDirs)); n != maxFolderDirs {
-		t.Errorf("read %d folders, want %d", n, maxFolderDirs)
+	got := (&Finder{}).folders(many)
+	if len(got) != maxFolderDirs || filepath.Base(got[0]) != "f100" || filepath.Base(got[len(got)-1]) != "f163" {
+		t.Errorf("read %d folders, %v to %v", len(got), got[0], got[len(got)-1])
 	}
-	if n := len(folders(many, maxDeepDirs)); n != maxDeepDirs {
-		t.Errorf("read %d folders a level down, want %d", n, maxDeepDirs)
+}
+
+func TestALookStaysOutOfMountsFromElsewhere(t *testing.T) {
+	root := t.TempDir()
+	mkdirs(t, root, "nas/web/.git", "thesis")
+	// The mount point is told by the kernel's list alone.
+	away := &Finder{away: map[string]bool{filepath.Join(root, "nas"): true}}
+	if away.IsWorkspace(root) {
+		t.Error("a look went into a mount from elsewhere")
+	}
+	if !(&Finder{away: map[string]bool{filepath.Join(root, "nas"): false}}).IsWorkspace(root) {
+		t.Error("a mount of this machine's own disk was left out")
+	}
+}
+
+func TestWhatAFoldersNameSays(t *testing.T) {
+	for name, want := range map[string][2]bool{
+		"notes": {true, false}, "Docs": {true, false}, "6-backup": {true, false}, "01_docs": {true, false},
+		".cache": {true, false}, "_scratch": {true, false},
+		"src": {false, true}, "2. Projects": {false, true}, "Documents": {false, true},
+		"handbook": {false, false}, "3-career": {false, false}, "2048": {false, false}, "backup-tool": {false, false},
+	} {
+		if got := [2]bool{IsPart(name), IsHolder(name)}; got != want {
+			t.Errorf("%s: part, holder = %v, want %v", name, got, want)
+		}
+	}
+	// A toolchain's folder in the home, and only there.
+	f := &Finder{Home: filepath.FromSlash("/home/me")}
+	for dir, want := range map[string]bool{"/home/me/go": true, "/home/me/Library": true, "/home/me/src/go": false, "/home/me/thesis": false} {
+		if got := f.IsHomeOwn(filepath.FromSlash(dir)); got != want {
+			t.Errorf("IsHomeOwn(%s) = %v, want %v", dir, got, want)
+		}
 	}
 }

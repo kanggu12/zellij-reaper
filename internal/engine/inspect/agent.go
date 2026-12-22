@@ -285,29 +285,6 @@ func folderPlace(ranIn, namedIn []string, space string, repos *repo.Finder) (fol
 	return f, names[f]
 }
 
-// partFolders are folder names that say what a folder holds, not what it is
-// for: notes, output, scripts or scratch. One right in a folder of projects is
-// that folder's, no project, and work in it names nothing. Compared in lower
-// case.
-var partFolders = map[string]bool{
-	"lib": true, "libs": true, "pkg": true, "internal": true, "cmd": true, "bin": true, "build": true,
-	"builds": true, "dist": true, "out": true, "output": true, "outputs": true, "target": true,
-	"assets": true, "static": true, "public": true, "files": true, "data": true, "docs": true, "doc": true,
-	"notes": true, "tmp": true, "temp": true, "cache": true, "logs": true, "log": true, "test": true,
-	"tests": true, "spec": true, "specs": true, "scripts": true, "tools": true, "examples": true,
-	"example": true, "vendor": true, "node_modules": true, "drafts": true, "draft": true, "archive": true,
-	"backup": true, "backups": true, "images": true, "img": true, "icons": true, "media": true,
-	"fonts": true, "styles": true, "css": true, "js": true, "screenshots": true,
-}
-
-// holderFolders are folder names that say a folder holds projects (~/src,
-// ~/Documents): work in one is in one of its folders. Compared in lower case.
-var holderFolders = map[string]bool{
-	"src": true, "source": true, "sources": true, "code": true, "dev": true, "projects": true,
-	"repos": true, "repositories": true, "work": true, "workspace": true, "workspaces": true,
-	"documents": true, "desktop": true, "downloads": true,
-}
-
 // workspaceOf is the folder an agent was started in when that is a folder of
 // projects, under which its work outside any repository is named after the
 // project folder it is in (workFolder); "" when it is not. An agent started in
@@ -315,7 +292,7 @@ var holderFolders = map[string]bool{
 // as a thesis kept out of git, works on that folder as a whole, and its
 // folders (chapters, figures) are no projects: its title says more. A folder
 // of projects is the home directory, a folder named for holding projects
-// (holderFolders), or one with a repository in it or a level further down
+// (repo.IsHolder), or one with a repository in it or a level further down
 // (repo.Finder.IsWorkspace). The root, and a path that is not absolute, are
 // none.
 func workspaceOf(start, started string, repos *repo.Finder) string {
@@ -326,7 +303,7 @@ func workspaceOf(start, started string, repos *repo.Finder) string {
 	if start == string(filepath.Separator) {
 		return ""
 	}
-	if slices.Contains(repos.Homes(), start) || holderFolders[strings.ToLower(filepath.Base(start))] ||
+	if slices.Contains(repos.Homes(), start) || repo.IsHolder(filepath.Base(start)) ||
 		repos.IsWorkspace(start) {
 		return start
 	}
@@ -336,16 +313,17 @@ func workspaceOf(start, started string, repos *repo.Finder) string {
 // workFolder is the project folder path p is in under space, a folder of
 // projects, and what it is called (folderName). Going down from space, the
 // first folder that is not itself a folder of projects is the project: one
-// named for holding projects (holderFolders), or with a repository in it or a
+// named for holding projects (repo.IsHolder), or with a repository in it or a
 // level further down (repo.Finder.IsWorkspace), is gone through. So every
 // folder of a project, however deep, stands for it, as every folder of a
 // repository stands for that repository. p names its folder: itself when it
 // is a directory, else the one it is in.
 //
 // "" when p is not under space, or is in a folder of projects itself; and
-// when the way down meets a hidden folder, one whose name begins with "_"
-// (.cache, _scratch) or one named for what it holds (partFolders: notes,
-// output), which is the folder of projects' own, not a project.
+// when the way down meets a folder that is the folder of projects' own, not
+// a project (repo.IsPart: .cache, _scratch, notes, output), or one a toolchain
+// made in the home (repo.Finder.IsHomeOwn: ~/go); and when the folder does not
+// exist.
 func workFolder(p, space string, repos *repo.Finder) (folder, name string) {
 	p = filepath.Clean(p)
 	rel, ok := below(p, space, repos.Homes())
@@ -358,12 +336,17 @@ func workFolder(p, space string, repos *repo.Finder) (folder, name string) {
 		parts = parts[:len(parts)-1]
 	}
 	for i, part := range parts {
-		low := strings.ToLower(part)
-		if strings.HasPrefix(part, ".") || strings.HasPrefix(part, "_") || partFolders[low] {
+		dir := filepath.Join(append([]string{space}, parts[:i+1]...)...)
+		if repo.IsPart(part) || repos.IsHomeOwn(dir) {
 			return "", ""
 		}
-		dir := filepath.Join(append([]string{space}, parts[:i+1]...)...)
-		if holderFolders[low] || repos.IsWorkspace(dir) {
+		// A command line can name a folder that is not here: one on another
+		// machine (ssh, rsync) or in a container, one that is gone, or one
+		// spelled with a variable ("$d/notes.md").
+		if !repos.IsDir(dir) {
+			return "", ""
+		}
+		if repo.IsHolder(part) || repos.IsWorkspace(dir) {
 			continue
 		}
 		return dir, folderName(parts[:i+1])
@@ -403,7 +386,7 @@ func below(p, space string, homes []string) (string, bool) {
 // parent's three levels or more down. The two levels at the top are broad
 // (work, personal); below them a project's parent says whose it is (a client,
 // a company), and the project's own name what it is (browser, report). A
-// parent named for holding projects (holderFolders) says nothing of whose. A
+// parent named for holding projects (repo.IsHolder) says nothing of whose. A
 // name with no English word stays alone, so that the parent's does not stand
 // for the project and the title takes its turn.
 func folderName(parts []string) string {
@@ -412,7 +395,7 @@ func folderName(parts []string) string {
 		return name
 	}
 	parent := parts[len(parts)-2]
-	if holderFolders[strings.ToLower(parent)] || !rename.SaysSomething(name) {
+	if repo.IsHolder(parent) || !rename.SaysSomething(name) {
 		return name
 	}
 	return parent + "-" + name
@@ -1239,7 +1222,7 @@ func agentName(p *procfs.Proc, agents []string) string {
 // what follows a dot ("/usr/local/bin/claude", ".../bin/codex.js", the module
 // "aider.main"), or by the package it is installed in (".../node_modules/
 // @anthropic-ai/claude-code/cli.js"). A folder of someone's own with the
-// agent's name in it ("~/claude-workspace/server.py") names nothing.
+// agent's name in it ("~/claude-tools/server.py") names nothing.
 func scriptIs(script, agent string) bool {
 	parts := strings.FieldsFunc(script, func(r rune) bool { return r == '/' || r == '\\' })
 	if len(parts) == 0 {

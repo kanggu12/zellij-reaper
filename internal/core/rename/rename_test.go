@@ -158,6 +158,17 @@ func TestAnAgentsSessionIsNamedAfterItsProject(t *testing.T) {
 	if got := Suggest(in, MaxBase); got != "acme-browser" {
 		t.Errorf("folder: %q", got)
 	}
+	// Too long together, a cut would leave the parent's name alone, the same
+	// for each of its folders: the folder's own goes alone.
+	in.Project, in.ProjectName = "/home/me/work/northern-lights-shipping/quarterly-report", "northern-lights-shipping-quarterly-report"
+	if got := Suggest(in, MaxBase); got != "quarterly-report" {
+		t.Errorf("folder with a long parent: %q", got)
+	}
+	// So it does where a socket's path leaves little room.
+	in.Project, in.ProjectName = "/home/me/work/acme/browser", "acme-browser"
+	if got := Suggest(in, 10); got != "browser" {
+		t.Errorf("folder with little room: %q", got)
+	}
 	// One whose name has no English word gives the title its turn too.
 	in.Project, in.ProjectName = "/home/me/work/팀", "팀"
 	if got := Suggest(in, MaxBase); got != "fix-the-login-bug" {

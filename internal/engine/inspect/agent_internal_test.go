@@ -250,7 +250,7 @@ func TestWhatIsAnAgent(t *testing.T) {
 		// The package's folder itself, whose main node runs.
 		{"node", []string{"node", "/usr/local/lib/node_modules/@anthropic-ai/claude-code"}, "claude"},
 		// A folder of someone's own with an agent's name in it.
-		{"python3", []string{"python3", "/root/claude-workspace/web/server.py"}, ""},
+		{"python3", []string{"python3", "/home/me/claude-tools/web/server.py"}, ""},
 		{"bash", []string{"bash", "/home/me/codex-notes/run.sh"}, ""},
 		{"node", []string{"node", "/srv/gemini-playground/node_modules/vite/bin/vite.js"}, ""},
 		// Another program's argument is a file it works on.
@@ -578,14 +578,16 @@ func TestBesideARepositoryIsNotRightUnderTheRoot(t *testing.T) {
 // may be started in: office/handbook (a project with a build script, its
 // output, chapters and a scratch folder), office/clients (a folder holding a
 // repository, a plain folder and a client folder that holds a repository and
-// a plain folder), apps (a repository and a project beside it), src (named
-// for holding projects), notes (named for what it holds) and a README.
+// a plain folder), apps (a repository and a project beside it), src and
+// 2-projects (named for holding projects), notes and 6-backup (named for what
+// they hold) and a README.
 func workspace(t *testing.T) string {
 	t.Helper()
 	ws := t.TempDir()
 	for _, d := range []string{"office/handbook/output", "office/handbook/_scratch", "office/handbook/chapters/intro",
 		"office/clients/old-site/.git", "office/clients/plans", "office/clients/acme/api/.git",
-		"office/clients/acme/browser", "apps/web/.git", "apps/notes-site/src", "src/tool-x", "notes", ".cache/x"} {
+		"office/clients/acme/browser", "apps/web/.git", "apps/notes-site/src", "src/tool-x", "2-projects/tool-y",
+		"notes", "6-backup/old", ".cache/x", "_scratch/try", "go/pkg/mod/lib-x"} {
 		if err := os.MkdirAll(filepath.Join(ws, d), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -621,6 +623,7 @@ func TestWorkFolder(t *testing.T) {
 		{"nor a path elsewhere", "/etc/hosts", "", ""},
 		{"nor the folder above", filepath.Dir(ws), "", ""},
 		{"nor a hidden folder", in(".cache/x/y"), "", ""},
+		{"nor one whose name begins with _", in("_scratch/try/a.md"), "", ""},
 		{"nor a folder named for what it holds", in("notes/todo.md"), "", ""},
 		{"nor a folder of projects: one with a repository in it", in("office/clients/STATUS.md"), "", ""},
 		{"or a level further down", in("office"), "", ""},
@@ -628,10 +631,52 @@ func TestWorkFolder(t *testing.T) {
 		{"so is one in a client's folder", in("office/clients/acme/browser/index.html"), in("office/clients/acme/browser"), "acme-browser"},
 		{"one beside a repository, two levels down by its own name", in("apps/notes-site/src/main.go"), in("apps/notes-site"), "notes-site"},
 		{"a folder named for holding projects is gone through", in("src/tool-x/main.go"), in("src/tool-x"), "tool-x"},
+		{"with a number that orders it too", in("2-projects/tool-y/main.go"), in("2-projects/tool-y"), "tool-y"},
+		{"and one named for what it holds is still that", in("6-backup/old/a.tar"), "", ""},
+		{"a folder that is gone, or on another machine, is none here", in("office/gone/plan.md"), "", ""},
+		{"nor is one spelled with a variable", in("office/$d/plan.md"), "", ""},
 	} {
 		folder, name := workFolder(c.path, ws, f)
 		if folder != c.folder || name != c.name {
 			t.Errorf("%s: %q called %q, want %q called %q", c.what, folder, name, c.folder, c.name)
+		}
+	}
+}
+
+func TestAToolchainsFolderInTheHomeIsNoProject(t *testing.T) {
+	// go build in a plain folder hands its compiler files of ~/go in full.
+	// Anywhere else, a folder called go is a project.
+	ws := workspace(t)
+	lib := filepath.Join(ws, "go/pkg/mod/lib-x/a.go")
+	if folder, name := workFolder(lib, ws, &repo.Finder{Home: ws}); folder != "" {
+		t.Errorf("in the home: %q called %q", folder, name)
+	}
+	if folder, _ := workFolder(lib, ws, &repo.Finder{Home: filepath.Dir(ws)}); folder != filepath.Join(ws, "go") {
+		t.Errorf("in a folder of projects: %q", folder)
+	}
+}
+
+func TestAPathOfAnotherMachineNamesNothing(t *testing.T) {
+	// Paths on a server, in a container and with a shell variable in them can
+	// read like paths here: the home is often the same (/root). What is left
+	// is where the command runs, or nothing.
+	ws := workspace(t)
+	handbook := filepath.Join(ws, "office/handbook")
+	fp := testutil.NewFakeProc(t)
+	f := &repo.Finder{Home: ws}
+	for i, c := range []struct{ code, cwd, want string }{
+		{`ssh prod "cd ` + ws + `/deploy/shop && docker compose up -d"`, ws, ""},
+		{`ssh prod "tail ` + ws + `/deploy/shop/app.log"`, handbook, handbook},
+		{`rsync -a output/ prod:` + ws + `/www/site/`, handbook, handbook},
+		{`docker exec app ls ` + ws + `/app/server`, ws, ""},
+		{`for d in a b; do cat ` + ws + `/$d/README.md; done`, ws, ""},
+		{`wc -l ` + ws + `/*/README.md`, ws, ""},
+	} {
+		pid := 700 + i
+		fp.Add(testutil.Proc{PID: pid, PPID: 1, Comm: "bash", Argv: []string{"/bin/bash", "-c", c.code}, Cwd: c.cwd, Started: time.Second})
+		table := readTable(t, fp)
+		if got, _ := commandPlace(table, []*procfs.Proc{table.ByPID[pid]}, f, nil, ws); got != c.want {
+			t.Errorf("%s: %q, want %q", c.code, got, c.want)
 		}
 	}
 }
@@ -693,6 +738,7 @@ func TestWhatAProjectFolderIsCalled(t *testing.T) {
 		{[]string{"office", "handbook"}, "handbook"},
 		{[]string{"office", "acme", "browser"}, "acme-browser"},
 		{[]string{"office", "src", "tool-x"}, "tool-x"},
+		{[]string{"office", "01_projects", "tool-x"}, "tool-x"},
 		{[]string{"office", "acme", "팀"}, "팀"},
 	} {
 		if got := folderName(c.parts); got != c.want {
