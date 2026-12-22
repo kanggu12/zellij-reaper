@@ -94,14 +94,23 @@ check "doctor names how renamed sessions are found" sh -c "'$R' doctor | grep -q
 
 step "here, from inside a pane"
 rm -f "$tmp/here.out"
-if $windows; then
-  # Each word its own argument: zellij quotes an argument with spaces in it,
-  # which cmd cannot read back.
-  tmo 20 "$Z" --session busy-one run -- cmd /c "$(native "$R")" here '>' "$(native "$tmp/here.out")" >/dev/null 2>&1
-else
-  tmo 20 "$Z" --session busy-one run -- sh -c "'$R' here >'$tmp/here.out' 2>&1" >/dev/null 2>&1
-fi
-for _ in $(seq 120); do [ -s "$tmp/here.out" ] && break; sleep 0.25; done
+# The shell in the pane makes the file before it starts the program, so no
+# file at all means zellij never started the pane's command: on Windows it
+# once made the pane and ran nothing in it for 30 seconds. Such a run is sent
+# once more; both write the same answer if the first comes late.
+for try in 1 2; do
+  if $windows; then
+    # Each word its own argument: zellij quotes an argument with spaces in it,
+    # which cmd cannot read back.
+    tmo 20 "$Z" --session busy-one run -- cmd /c "$(native "$R")" here '>' "$(native "$tmp/here.out")" >/dev/null 2>&1
+  else
+    tmo 20 "$Z" --session busy-one run -- sh -c "'$R' here >'$tmp/here.out' 2>&1" >/dev/null 2>&1
+  fi
+  for _ in $(seq 60); do [ -e "$tmp/here.out" ] && break; sleep 0.25; done
+  [ -e "$tmp/here.out" ] && break
+  echo "  (zellij started nothing in the pane after run $try)"
+done
+for _ in $(seq 60); do [ -s "$tmp/here.out" ] && break; sleep 0.25; done
 show cat "$tmp/here.out"
 check "here names the session" sh -c "tr -d '\r' <'$tmp/here.out' | grep -qx busy-one"
 
